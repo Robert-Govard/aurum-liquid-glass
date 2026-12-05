@@ -19,23 +19,39 @@ export interface AllocationLineView {
 interface AllocationLinesProps {
   kind: AllocationKind;
   lines: AllocationLineView[];
+  /** The amount being allocated — scale for percent and remainder lines. */
+  total: number;
   values: Record<number, string>;
   onChange: (accountId: number, value: string) => void;
 }
 
-export function AllocationLines({ kind, lines, values, onChange }: AllocationLinesProps) {
+export function AllocationLines({ kind, lines, total, values, onChange }: AllocationLinesProps) {
   const { t } = useTranslation();
 
   return (
     <ul className="divide-y divide-gridline">
       {lines.map((line, index) => {
         const value = values[line.account_id] ?? "0";
+        const added = Math.max(0, Number(value) || 0);
         const planned = Number(line.planned ?? 0);
         const already = Number(line.already ?? 0);
-        const after = already + (Number(value) || 0);
+        const after = already + added;
         const showPlan = kind === "plan_fill" && line.planned !== null;
-        const fillBefore = planned > 0 ? Math.min(100, Math.max(0, (already / planned) * 100)) : 0;
-        const fillAfter = planned > 0 ? Math.min(100, Math.max(0, (after / planned) * 100)) : 0;
+        // Plan lines measure against the monthly plan; percent and remainder
+        // lines against the amount being allocated — either way the bar
+        // follows whatever is typed into this line's field right now.
+        const scale = showPlan ? planned : total;
+        const clamp = (part: number) => (scale > 0 ? Math.min(100, Math.max(0, (part / scale) * 100)) : 0);
+        const baseFill = showPlan ? clamp(already) : 0;
+        const addedFill = Math.max(0, clamp(showPlan ? after : added) - baseFill);
+        const overPlan = showPlan && after > planned;
+        const actualPercent = total > 0 ? Math.round((added / total) * 1000) / 10 : 0;
+
+        let caption: string;
+        if (line.account_archived) caption = t("allocation.archived");
+        else if (showPlan) caption = `${formatCurrency(after)} / ${formatCurrency(planned)}`;
+        else if (line.isRemainder) caption = `${t("allocation.remainderLine")} · ${actualPercent}%`;
+        else caption = t("allocation.percentCaption", { actual: actualPercent, planned: Number(line.percent ?? 0) });
 
         return (
           <li key={line.account_id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
@@ -47,28 +63,35 @@ export function AllocationLines({ kind, lines, values, onChange }: AllocationLin
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
                   {line.account_name}
                 </span>
-                <span className="shrink-0 text-xs tabular-nums text-text-muted">
-                  {line.account_archived
-                    ? t("allocation.archived")
-                    : line.isRemainder
-                    ? t("allocation.remainderLine")
-                    : showPlan
-                      ? `${formatCurrency(already)} / ${formatCurrency(planned)}`
-                      : `${Number(line.percent ?? 0)}%`}
+                <span
+                  className="shrink-0 text-xs tabular-nums"
+                  style={{ color: overPlan ? "var(--danger)" : "var(--text-muted)" }}
+                >
+                  {caption}
                 </span>
               </div>
-              {showPlan && (
-                <span className="relative mt-2 ml-7 block h-1.5 overflow-hidden rounded-full bg-surface-2">
-                  {/* Light segment = what this allocation adds on top of what's already there. */}
+              {!line.account_archived && (
+                <span className="mt-2 ml-7 flex h-1.5 overflow-hidden rounded-full bg-surface-2">
+                  {/* Solid green = already moved this month; bright segment = this allocation. */}
                   <span
-                    className="absolute inset-y-0 left-0 rounded-full opacity-40"
-                    style={{ width: `${fillAfter}%`, backgroundColor: "var(--success)" }}
+                    className="h-full transition-[width] duration-200"
+                    style={{ width: `${baseFill}%`, backgroundColor: "var(--success)" }}
                   />
                   <span
-                    className="absolute inset-y-0 left-0 rounded-full"
-                    style={{ width: `${fillBefore}%`, backgroundColor: "var(--success)" }}
+                    className="h-full transition-[width] duration-200"
+                    style={{ width: `${addedFill}%`, backgroundColor: "var(--series-1)" }}
                   />
                 </span>
+              )}
+              {showPlan && added > 0 && !line.account_archived && (
+                <p className="mt-1 ml-7 text-xs tabular-nums text-text-muted">
+                  {overPlan
+                    ? t("allocation.overPlan", { amount: formatCurrency(after - planned) })
+                    : t("allocation.addedOfNeed", {
+                        added: formatCurrency(added),
+                        left: formatCurrency(Math.max(0, planned - after)),
+                      })}
+                </p>
               )}
             </div>
             <div className="pl-7 sm:w-36 sm:pl-0">

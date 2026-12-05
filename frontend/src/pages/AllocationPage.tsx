@@ -246,6 +246,7 @@ export function AllocationPage() {
                   <AllocationLines
                     kind={preview.kind}
                     lines={lines}
+                    total={total}
                     values={values}
                     onChange={(accountId, value) => setValues((prev) => ({ ...prev, [accountId]: value }))}
                   />
