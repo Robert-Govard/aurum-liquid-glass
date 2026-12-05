@@ -87,3 +87,137 @@ async def test_products_isolated_between_users(client):
     b_tokens = await register_user(client, "b2@example.com")
     listed = await client.get("/turnover/products", headers=auth_headers(b_tokens["access_token"]))
     assert listed.json() == []
+
+
+# --- Purchases --------------------------------------------------------------
+
+
+async def _purchase(client, product_id: int, **overrides) -> dict:
+    payload = {"product_id": product_id, "unit_code": "WID-001", "cost": "1000", "status": "paid"}
+    payload.update(overrides)
+    resp = await client.post("/turnover/purchases", json=payload)
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+async def _turnover_transactions(client) -> list[dict]:
+    items = (await client.get("/transactions", params={"page_size": 100})).json()["items"]
+    return [t for t in items if t.get("turnover_source")]
+
+
+async def _balance(client, account_id: int) -> object:
+    accounts = (await client.get("/accounts")).json()
+    return money(next(a["balance"] for a in accounts if a["id"] == account_id))
+
+
+async def test_paid_purchase_creates_expense_on_business_account(client):
+    account_id = await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+
+    assert purchase["payment_transaction_id"] is not None
+    assert money(purchase["full_cost"]) == money("1000")
+    txns = await _turnover_transactions(client)
+    assert len(txns) == 1
+    assert txns[0]["type"] == "expense"
+    assert txns[0]["turnover_source"] == "purchase"
+    assert txns[0]["date"] == "2026-11-07"
+    assert txns[0]["account"]["id"] == account_id
+    assert await _balance(client, account_id) == money("-1000")
+
+
+async def test_adding_delivery_updates_same_transaction(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+
+    patched = (await client.patch(f"/turnover/purchases/{purchase['id']}", json={"delivery_cost": "200"})).json()
+    assert patched["payment_transaction_id"] == purchase["payment_transaction_id"]
+    txns = await _turnover_transactions(client)
+    assert len(txns) == 1
+    assert money(txns[0]["amount"]) == money("1200")
+
+
+async def test_paid_earlier_creates_no_transaction(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07", paid_earlier=True)
+    assert purchase["payment_transaction_id"] is None
+    assert await _turnover_transactions(client) == []
+
+
+async def test_switching_to_paid_earlier_removes_transaction(client):
+    account_id = await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    patched = (await client.patch(f"/turnover/purchases/{purchase['id']}", json={"paid_earlier": True})).json()
+    assert patched["payment_transaction_id"] is None
+    assert await _turnover_transactions(client) == []
+    assert await _balance(client, account_id) == money("0")
+
+
+async def test_clearing_paid_date_removes_transaction(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    patched = (await client.patch(f"/turnover/purchases/{purchase['id']}", json={"paid_date": None})).json()
+    assert patched["payment_transaction_id"] is None
+    assert await _turnover_transactions(client) == []
+
+
+async def test_without_business_account_purchase_saves_without_money(client):
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    assert purchase["payment_transaction_id"] is None
+    assert await _turnover_transactions(client) == []
+
+
+async def test_refund_creates_income(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07", status="lost", write_off_date="2026-11-30")
+    patched = (
+        await client.patch(
+            f"/turnover/purchases/{purchase['id']}", json={"refund_amount": "300", "refund_date": "2026-12-01"}
+        )
+    ).json()
+    assert patched["refund_transaction_id"] is not None
+    refund = [t for t in await _turnover_transactions(client) if t["turnover_source"] == "refund"]
+    assert len(refund) == 1
+    assert refund[0]["type"] == "income"
+    assert money(refund[0]["amount"]) == money("300")
+    assert refund[0]["date"] == "2026-12-01"
+
+
+async def test_delete_purchase_removes_its_transactions(client):
+    account_id = await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(
+        client, product["id"], paid_date="2026-11-07", status="lost", refund_amount="100", refund_date="2026-11-20"
+    )
+    assert (await client.delete(f"/turnover/purchases/{purchase['id']}")).status_code == 204
+    assert await _turnover_transactions(client) == []
+    assert await _balance(client, account_id) == money("0")
+    assert (await client.get("/turnover/purchases")).json() == []
+
+
+async def test_unit_code_unique_per_user(client):
+    product = await _product(client)
+    await _purchase(client, product["id"])
+    resp = await client.post(
+        "/turnover/purchases", json={"product_id": product["id"], "unit_code": "WID-001", "cost": "5"}
+    )
+    assert resp.status_code == 409
+
+
+async def test_purchase_rejects_foreign_product(client):
+    b_tokens = await register_user(client, "b3@example.com")
+    b_product = (
+        await client.post(
+            "/turnover/products",
+            json={"name": "Other", "code_prefix": "OTH"},
+            headers=auth_headers(b_tokens["access_token"]),
+        )
+    ).json()
+    resp = await client.post("/turnover/purchases", json={"product_id": b_product["id"], "unit_code": "X-1", "cost": "1"})
+    assert resp.status_code == 404

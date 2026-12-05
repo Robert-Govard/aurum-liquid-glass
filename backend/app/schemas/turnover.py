@@ -74,3 +74,70 @@ class ProductRead(BaseModel):
     revenue: Decimal = Decimal("0")
     profit: Decimal = Decimal("0")
     losses: Decimal = Decimal("0")
+
+
+class PurchaseInput(BaseModel):
+    product_id: int
+    unit_code: str = Field(min_length=1, max_length=40)
+    seller: str | None = Field(default=None, max_length=150)
+    ordered_date: date_ | None = None
+    paid_date: date_ | None = None
+    received_date: date_ | None = None
+    listed_date: date_ | None = None
+    write_off_date: date_ | None = None
+    cost: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    delivery_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    extra_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    status: PurchaseStatus = PurchaseStatus.ORDERED
+    paid_earlier: bool = False
+    refund_amount: Decimal | None = _Money
+    refund_date: date_ | None = None
+    notes: str | None = None
+
+
+class PurchaseUpdate(BaseModel):
+    """Partial update — only the fields sent change (send null to clear)."""
+
+    product_id: int | None = None
+    unit_code: str | None = Field(default=None, min_length=1, max_length=40)
+    seller: str | None = Field(default=None, max_length=150)
+    ordered_date: date_ | None = None
+    paid_date: date_ | None = None
+    received_date: date_ | None = None
+    listed_date: date_ | None = None
+    write_off_date: date_ | None = None
+    cost: Decimal | None = _Money
+    delivery_cost: Decimal | None = _Money
+    extra_cost: Decimal | None = _Money
+    status: PurchaseStatus | None = None
+    paid_earlier: bool | None = None
+    refund_amount: Decimal | None = _Money
+    refund_date: date_ | None = None
+    notes: str | None = None
+
+
+class PurchaseRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int
+    product_name: str
+    unit_code: str
+    seller: str | None
+    ordered_date: date_ | None
+    paid_date: date_ | None
+    received_date: date_ | None
+    listed_date: date_ | None
+    write_off_date: date_ | None
+    cost: Decimal
+    delivery_cost: Decimal
+    extra_cost: Decimal
+    full_cost: Decimal
+    status: PurchaseStatus
+    paid_earlier: bool
+    refund_amount: Decimal | None
+    refund_date: date_ | None
+    notes: str | None
+    payment_transaction_id: int | None
+    refund_transaction_id: int | None
+    has_sale: bool

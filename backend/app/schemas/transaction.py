@@ -182,6 +182,8 @@ class TransactionRead(TransactionFields):
 
     id: int
     account: AccountRead
+    # Set on rows «Оборот» created and owns (purchase/refund/sale/sale_costs).
+    turnover_source: str | None = None
     category: CategoryRead | None = None
     tags: list[TagRead] = Field(default_factory=list)
     splits: list[TransactionSplitRead] = Field(default_factory=list)

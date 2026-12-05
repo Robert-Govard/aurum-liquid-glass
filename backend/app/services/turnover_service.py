@@ -6,14 +6,24 @@ from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.allocation import AllocationProfile
 from app.models.category import Category
-from app.models.enums import CategoryKind
-from app.models.turnover import TurnoverProduct, TurnoverPurchase, TurnoverSettings
-from app.schemas.turnover import ProductInput, ProductRead, ProductUpdate, TurnoverSettingsUpdate
+from app.models.enums import CategoryKind, TransactionType
+from app.models.transaction import Transaction
+from app.models.turnover import TurnoverProduct, TurnoverPurchase, TurnoverSale, TurnoverSettings
+from app.schemas.turnover import (
+    ProductInput,
+    ProductRead,
+    ProductUpdate,
+    PurchaseInput,
+    PurchaseRead,
+    PurchaseUpdate,
+    TurnoverSettingsUpdate,
+)
 from app.services.scoped import get_owned_or_404, scoped
 
 # (settings attribute, category name, kind, icon, color) for the categories
@@ -144,3 +154,184 @@ async def delete_product(session: AsyncSession, product_id: int, user_id: int) -
 
 def money(value: Decimal | None) -> Decimal:
     return value if value is not None else Decimal("0")
+
+
+# --- Linked transactions ----------------------------------------------------
+
+
+async def _sync_linked(
+    session: AsyncSession,
+    current_id: int | None,
+    *,
+    wanted: bool,
+    account_id: int | None,
+    category_id: int | None,
+    type_: TransactionType,
+    amount: Decimal,
+    date,
+    description: str,
+    source: str,
+    user_id: int,
+) -> int | None:
+    """Makes the transaction behind one money link match what the purchase
+    or sale says now: creates it, updates it in place, or deletes it.
+    Returns the id to store on the owner (None when it shouldn't exist).
+    An existing transaction keeps its account — changing the business
+    account in settings only affects transactions created afterwards."""
+    existing = await session.get(Transaction, current_id) if current_id is not None else None
+    if not wanted or amount <= 0:
+        if existing is not None:
+            await session.delete(existing)
+        return None
+    if existing is None:
+        if account_id is None:
+            return None
+        existing = Transaction(
+            account_id=account_id,
+            user_id=user_id,
+            turnover_source=source,
+            type=type_,
+            amount=amount,
+            date=date,
+            description=description,
+            category_id=category_id,
+        )
+        session.add(existing)
+        await session.flush()
+        return existing.id
+    existing.type = type_
+    existing.amount = amount
+    existing.date = date
+    existing.description = description
+    return existing.id
+
+
+def full_cost(purchase: TurnoverPurchase) -> Decimal:
+    return money(purchase.cost) + money(purchase.delivery_cost) + money(purchase.extra_cost)
+
+
+async def sync_purchase_money(session: AsyncSession, purchase: TurnoverPurchase, settings: TurnoverSettings) -> None:
+    account_id = settings.business_account_id
+    purchase.payment_transaction_id = await _sync_linked(
+        session,
+        purchase.payment_transaction_id,
+        wanted=purchase.paid_date is not None and not purchase.paid_earlier,
+        account_id=account_id,
+        category_id=settings.purchase_category_id,
+        type_=TransactionType.EXPENSE,
+        amount=full_cost(purchase),
+        date=purchase.paid_date,
+        description=f"Закупка {purchase.unit_code}",
+        source="purchase",
+        user_id=purchase.user_id,
+    )
+    purchase.refund_transaction_id = await _sync_linked(
+        session,
+        purchase.refund_transaction_id,
+        wanted=purchase.refund_date is not None and money(purchase.refund_amount) > 0,
+        account_id=account_id,
+        category_id=settings.refund_category_id,
+        type_=TransactionType.INCOME,
+        amount=money(purchase.refund_amount),
+        date=purchase.refund_date,
+        description=f"Возврат за {purchase.unit_code}",
+        source="refund",
+        user_id=purchase.user_id,
+    )
+
+
+# --- Purchases --------------------------------------------------------------
+
+
+def purchase_to_read(purchase: TurnoverPurchase) -> PurchaseRead:
+    return PurchaseRead.model_validate(
+        {
+            **{c.key: getattr(purchase, c.key) for c in TurnoverPurchase.__table__.columns},
+            "product_name": purchase.product.name,
+            "full_cost": full_cost(purchase),
+            "has_sale": any(s.status.value == "completed" for s in purchase.sales),
+        }
+    )
+
+
+_PURCHASE_LOAD = (selectinload(TurnoverPurchase.product), selectinload(TurnoverPurchase.sales))
+
+
+async def list_purchases(session: AsyncSession, user_id: int) -> list[TurnoverPurchase]:
+    stmt = (
+        scoped(select(TurnoverPurchase), TurnoverPurchase, user_id)
+        .options(*_PURCHASE_LOAD)
+        .order_by(TurnoverPurchase.id.desc())
+    )
+    return list((await session.execute(stmt)).scalars().all())
+
+
+async def get_purchase(session: AsyncSession, purchase_id: int, user_id: int) -> TurnoverPurchase:
+    stmt = (
+        scoped(select(TurnoverPurchase), TurnoverPurchase, user_id)
+        .where(TurnoverPurchase.id == purchase_id)
+        .options(*_PURCHASE_LOAD)
+        .execution_options(populate_existing=True)
+    )
+    purchase = (await session.execute(stmt)).scalar_one_or_none()
+    if purchase is None:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    return purchase
+
+
+async def _ensure_unit_code_free(
+    session: AsyncSession, unit_code: str, user_id: int, exclude_id: int | None = None
+) -> None:
+    stmt = scoped(select(TurnoverPurchase.id), TurnoverPurchase, user_id).where(TurnoverPurchase.unit_code == unit_code)
+    if exclude_id is not None:
+        stmt = stmt.where(TurnoverPurchase.id != exclude_id)
+    if (await session.execute(stmt)).first() is not None:
+        raise HTTPException(status_code=409, detail="A purchase with this unit ID already exists")
+
+
+async def create_purchase(session: AsyncSession, payload: PurchaseInput, user_id: int) -> TurnoverPurchase:
+    await get_owned_or_404(session, TurnoverProduct, payload.product_id, user_id, detail="Product not found")
+    await _ensure_unit_code_free(session, payload.unit_code, user_id)
+    settings = await get_settings(session, user_id)
+    purchase = TurnoverPurchase(**payload.model_dump(), user_id=user_id)
+    session.add(purchase)
+    await session.flush()
+    await sync_purchase_money(session, purchase, settings)
+    await session.commit()
+    return await get_purchase(session, purchase.id, user_id)
+
+
+async def update_purchase(
+    session: AsyncSession, purchase_id: int, payload: PurchaseUpdate, user_id: int
+) -> TurnoverPurchase:
+    purchase = await get_purchase(session, purchase_id, user_id)
+    updates = payload.model_dump(exclude_unset=True)
+    # Columns that can't be NULL keep their value when sent as null.
+    for field in ("product_id", "unit_code", "cost", "delivery_cost", "extra_cost", "status", "paid_earlier"):
+        if field in updates and updates[field] is None:
+            del updates[field]
+    if "product_id" in updates:
+        await get_owned_or_404(session, TurnoverProduct, updates["product_id"], user_id, detail="Product not found")
+    if "unit_code" in updates:
+        await _ensure_unit_code_free(session, updates["unit_code"], user_id, exclude_id=purchase.id)
+    for field, value in updates.items():
+        setattr(purchase, field, value)
+    settings = await get_settings(session, user_id)
+    await sync_purchase_money(session, purchase, settings)
+    await session.commit()
+    return await get_purchase(session, purchase.id, user_id)
+
+
+async def delete_purchase(session: AsyncSession, purchase_id: int, user_id: int) -> None:
+    purchase = await get_purchase(session, purchase_id, user_id)
+    linked = [purchase.payment_transaction_id, purchase.refund_transaction_id]
+    for sale in purchase.sales:
+        linked += [sale.income_transaction_id, sale.costs_transaction_id]
+    await session.delete(purchase)
+    await session.flush()
+    for txn_id in linked:
+        if txn_id is not None:
+            txn = await session.get(Transaction, txn_id)
+            if txn is not None:
+                await session.delete(txn)
+    await session.commit()
