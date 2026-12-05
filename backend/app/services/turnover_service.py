@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.allocation import AllocationProfile
 from app.models.category import Category
-from app.models.enums import CategoryKind, TransactionType
+from app.models.enums import CategoryKind, PurchaseStatus, SaleStatus, TransactionType
 from app.models.transaction import Transaction
 from app.models.turnover import TurnoverProduct, TurnoverPurchase, TurnoverSale, TurnoverSettings
 from app.schemas.turnover import (
@@ -22,6 +22,9 @@ from app.schemas.turnover import (
     PurchaseInput,
     PurchaseRead,
     PurchaseUpdate,
+    SaleInput,
+    SaleRead,
+    SaleUpdate,
     TurnoverSettingsUpdate,
 )
 from app.services.scoped import get_owned_or_404, scoped
@@ -249,7 +252,7 @@ def purchase_to_read(purchase: TurnoverPurchase) -> PurchaseRead:
             **{c.key: getattr(purchase, c.key) for c in TurnoverPurchase.__table__.columns},
             "product_name": purchase.product.name,
             "full_cost": full_cost(purchase),
-            "has_sale": any(s.status.value == "completed" for s in purchase.sales),
+            "has_sale": any(s.status == SaleStatus.COMPLETED for s in purchase.sales),
         }
     )
 
@@ -328,6 +331,167 @@ async def delete_purchase(session: AsyncSession, purchase_id: int, user_id: int)
     for sale in purchase.sales:
         linked += [sale.income_transaction_id, sale.costs_transaction_id]
     await session.delete(purchase)
+    await session.flush()
+    for txn_id in linked:
+        if txn_id is not None:
+            txn = await session.get(Transaction, txn_id)
+            if txn is not None:
+                await session.delete(txn)
+    await session.commit()
+
+
+# --- Sales ------------------------------------------------------------------
+
+
+def sale_costs(sale: TurnoverSale) -> Decimal:
+    return money(sale.commission) + money(sale.buyer_delivery) + money(sale.other_costs)
+
+
+def sale_revenue(sale: TurnoverSale) -> Decimal:
+    return money(sale.price) if sale.status == SaleStatus.COMPLETED else Decimal("0")
+
+
+def sale_net_profit(sale: TurnoverSale) -> Decimal:
+    """Completed: price − sale costs − the unit's full cost. Returned: the
+    sale costs are lost, nothing else (the unit is back in stock)."""
+    if sale.status == SaleStatus.COMPLETED:
+        return money(sale.price) - sale_costs(sale) - full_cost(sale.purchase)
+    return -sale_costs(sale)
+
+
+def sale_to_read(sale: TurnoverSale) -> SaleRead:
+    revenue = sale_revenue(sale)
+    profit = sale_net_profit(sale)
+    return SaleRead(
+        id=sale.id,
+        purchase_id=sale.purchase_id,
+        unit_code=sale.purchase.unit_code,
+        product_name=sale.purchase.product.name,
+        sale_date=sale.sale_date,
+        price=sale.price,
+        commission=sale.commission,
+        buyer_delivery=sale.buyer_delivery,
+        other_costs=sale.other_costs,
+        status=sale.status,
+        notes=sale.notes,
+        full_cost=full_cost(sale.purchase),
+        revenue=revenue,
+        net_profit=profit,
+        margin=(profit / revenue).quantize(Decimal("0.0001")) if revenue > 0 else None,
+        income_transaction_id=sale.income_transaction_id,
+        costs_transaction_id=sale.costs_transaction_id,
+    )
+
+
+async def sync_sale_money(session: AsyncSession, sale: TurnoverSale, settings: TurnoverSettings) -> None:
+    unit = sale.purchase.unit_code
+    sale.income_transaction_id = await _sync_linked(
+        session,
+        sale.income_transaction_id,
+        wanted=sale.status == SaleStatus.COMPLETED,
+        account_id=settings.business_account_id,
+        category_id=settings.sale_category_id,
+        type_=TransactionType.INCOME,
+        amount=money(sale.price),
+        date=sale.sale_date,
+        description=f"Продажа {unit}",
+        source="sale",
+        user_id=sale.user_id,
+    )
+    sale.costs_transaction_id = await _sync_linked(
+        session,
+        sale.costs_transaction_id,
+        wanted=True,
+        account_id=settings.business_account_id,
+        category_id=settings.sale_costs_category_id,
+        type_=TransactionType.EXPENSE,
+        amount=sale_costs(sale),
+        date=sale.sale_date,
+        description=f"Расходы на продажу {unit}",
+        source="sale_costs",
+        user_id=sale.user_id,
+    )
+
+
+_SALE_LOAD = (selectinload(TurnoverSale.purchase).selectinload(TurnoverPurchase.product),)
+
+
+async def list_sales(session: AsyncSession, user_id: int) -> list[TurnoverSale]:
+    stmt = (
+        scoped(select(TurnoverSale), TurnoverSale, user_id)
+        .options(*_SALE_LOAD)
+        .order_by(TurnoverSale.sale_date.desc(), TurnoverSale.id.desc())
+    )
+    return list((await session.execute(stmt)).scalars().all())
+
+
+async def get_sale(session: AsyncSession, sale_id: int, user_id: int) -> TurnoverSale:
+    stmt = (
+        scoped(select(TurnoverSale), TurnoverSale, user_id)
+        .where(TurnoverSale.id == sale_id)
+        .options(*_SALE_LOAD)
+        .execution_options(populate_existing=True)
+    )
+    sale = (await session.execute(stmt)).scalar_one_or_none()
+    if sale is None:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    return sale
+
+
+async def _ensure_sellable(session: AsyncSession, purchase: TurnoverPurchase, exclude_sale_id: int | None) -> None:
+    if purchase.status in (PurchaseStatus.LOST, PurchaseStatus.RETURNED):
+        raise HTTPException(status_code=409, detail="This unit is lost or returned to the seller")
+    stmt = select(TurnoverSale.id).where(
+        TurnoverSale.purchase_id == purchase.id, TurnoverSale.status == SaleStatus.COMPLETED
+    )
+    if exclude_sale_id is not None:
+        stmt = stmt.where(TurnoverSale.id != exclude_sale_id)
+    if (await session.execute(stmt)).first() is not None:
+        raise HTTPException(status_code=409, detail="This unit is already sold")
+
+
+def _apply_sale_to_stock(sale: TurnoverSale) -> None:
+    if sale.status == SaleStatus.COMPLETED:
+        sale.purchase.status = PurchaseStatus.SOLD
+    elif sale.purchase.status == PurchaseStatus.SOLD:
+        sale.purchase.status = PurchaseStatus.IN_STOCK
+
+
+async def create_sale(session: AsyncSession, payload: SaleInput, user_id: int) -> TurnoverSale:
+    purchase = await get_purchase(session, payload.purchase_id, user_id)
+    if payload.status == SaleStatus.COMPLETED:
+        await _ensure_sellable(session, purchase, None)
+    settings = await get_settings(session, user_id)
+    sale = TurnoverSale(**payload.model_dump(), user_id=user_id)
+    sale.purchase = purchase
+    session.add(sale)
+    await session.flush()
+    _apply_sale_to_stock(sale)
+    await sync_sale_money(session, sale, settings)
+    await session.commit()
+    return await get_sale(session, sale.id, user_id)
+
+
+async def update_sale(session: AsyncSession, sale_id: int, payload: SaleUpdate, user_id: int) -> TurnoverSale:
+    sale = await get_sale(session, sale_id, user_id)
+    updates = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if v is not None or k == "notes"}
+    if updates.get("status") == SaleStatus.COMPLETED and sale.status != SaleStatus.COMPLETED:
+        await _ensure_sellable(session, sale.purchase, sale.id)
+    for field, value in updates.items():
+        setattr(sale, field, value)
+    _apply_sale_to_stock(sale)
+    settings = await get_settings(session, user_id)
+    await sync_sale_money(session, sale, settings)
+    await session.commit()
+    return await get_sale(session, sale.id, user_id)
+
+
+async def delete_sale(session: AsyncSession, sale_id: int, user_id: int) -> None:
+    sale = await get_sale(session, sale_id, user_id)
+    if sale.status == SaleStatus.COMPLETED and sale.purchase.status == PurchaseStatus.SOLD:
+        sale.purchase.status = PurchaseStatus.IN_STOCK
+    linked = [sale.income_transaction_id, sale.costs_transaction_id]
+    await session.delete(sale)
     await session.flush()
     for txn_id in linked:
         if txn_id is not None:

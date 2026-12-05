@@ -141,3 +141,44 @@ class PurchaseRead(BaseModel):
     payment_transaction_id: int | None
     refund_transaction_id: int | None
     has_sale: bool
+
+
+class SaleInput(BaseModel):
+    purchase_id: int
+    sale_date: date_
+    price: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    commission: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    buyer_delivery: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    other_costs: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    status: SaleStatus = SaleStatus.COMPLETED
+    notes: str | None = None
+
+
+class SaleUpdate(BaseModel):
+    sale_date: date_ | None = None
+    price: Decimal | None = _Money
+    commission: Decimal | None = _Money
+    buyer_delivery: Decimal | None = _Money
+    other_costs: Decimal | None = _Money
+    status: SaleStatus | None = None
+    notes: str | None = None
+
+
+class SaleRead(BaseModel):
+    id: int
+    purchase_id: int
+    unit_code: str
+    product_name: str
+    sale_date: date_
+    price: Decimal
+    commission: Decimal
+    buyer_delivery: Decimal
+    other_costs: Decimal
+    status: SaleStatus
+    notes: str | None
+    full_cost: Decimal
+    revenue: Decimal
+    net_profit: Decimal
+    margin: Decimal | None
+    income_transaction_id: int | None
+    costs_transaction_id: int | None

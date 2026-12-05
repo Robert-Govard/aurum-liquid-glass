@@ -11,6 +11,9 @@ from app.schemas.turnover import (
     PurchaseInput,
     PurchaseRead,
     PurchaseUpdate,
+    SaleInput,
+    SaleRead,
+    SaleUpdate,
     TurnoverSettingsRead,
     TurnoverSettingsUpdate,
 )
@@ -106,3 +109,38 @@ async def delete_purchase_route(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await service.delete_purchase(session, purchase_id, current_user.id)
+
+
+@router.get("/sales", response_model=list[SaleRead])
+async def read_sales(
+    session: AsyncSession = Depends(get_session), current_user: User = Depends(get_current_user)
+) -> list[SaleRead]:
+    return [service.sale_to_read(s) for s in await service.list_sales(session, current_user.id)]
+
+
+@router.post("/sales", response_model=SaleRead, status_code=201)
+async def create_sale_route(
+    payload: SaleInput,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> SaleRead:
+    return service.sale_to_read(await service.create_sale(session, payload, current_user.id))
+
+
+@router.patch("/sales/{sale_id}", response_model=SaleRead)
+async def update_sale_route(
+    sale_id: int,
+    payload: SaleUpdate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> SaleRead:
+    return service.sale_to_read(await service.update_sale(session, sale_id, payload, current_user.id))
+
+
+@router.delete("/sales/{sale_id}", status_code=204)
+async def delete_sale_route(
+    sale_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await service.delete_sale(session, sale_id, current_user.id)

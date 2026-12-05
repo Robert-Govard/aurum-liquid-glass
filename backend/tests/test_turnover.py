@@ -221,3 +221,78 @@ async def test_purchase_rejects_foreign_product(client):
     ).json()
     resp = await client.post("/turnover/purchases", json={"product_id": b_product["id"], "unit_code": "X-1", "cost": "1"})
     assert resp.status_code == 404
+
+
+# --- Sales ------------------------------------------------------------------
+
+
+async def _sale(client, purchase_id: int, **overrides):
+    payload = {"purchase_id": purchase_id, "sale_date": "2026-12-01", "price": "1700", "commission": "100"}
+    payload.update(overrides)
+    return await client.post("/turnover/sales", json=payload)
+
+
+async def _purchase_status(client, purchase_id: int) -> str:
+    purchases = (await client.get("/turnover/purchases")).json()
+    return next(p["status"] for p in purchases if p["id"] == purchase_id)
+
+
+async def test_completed_sale_creates_income_and_costs_and_marks_sold(client):
+    account_id = await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07", delivery_cost="200")
+
+    resp = await _sale(client, purchase["id"])
+    assert resp.status_code == 201, resp.text
+    sale = resp.json()
+    assert money(sale["revenue"]) == money("1700")
+    assert money(sale["full_cost"]) == money("1200")
+    assert money(sale["net_profit"]) == money("400")  # 1700 − 100 − 1200
+    assert sale["unit_code"] == "WID-001"
+
+    by_source = {t["turnover_source"]: t for t in await _turnover_transactions(client)}
+    assert by_source["sale"]["type"] == "income"
+    assert money(by_source["sale"]["amount"]) == money("1700")
+    assert by_source["sale_costs"]["type"] == "expense"
+    assert money(by_source["sale_costs"]["amount"]) == money("100")
+    assert await _purchase_status(client, purchase["id"]) == "sold"
+    assert await _balance(client, account_id) == money("400")
+
+
+async def test_sale_returned_removes_income_keeps_costs_and_restocks(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    sale = (await _sale(client, purchase["id"])).json()
+
+    patched = await client.patch(f"/turnover/sales/{sale['id']}", json={"status": "returned"})
+    assert patched.status_code == 200
+    assert money(patched.json()["net_profit"]) == money("-100")
+    sources = sorted(t["turnover_source"] for t in await _turnover_transactions(client))
+    assert sources == ["purchase", "sale_costs"]
+    assert await _purchase_status(client, purchase["id"]) == "in_stock"
+
+
+async def test_second_completed_sale_of_same_unit_rejected(client):
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"])
+    assert (await _sale(client, purchase["id"])).status_code == 201
+    assert (await _sale(client, purchase["id"])).status_code == 409
+
+
+async def test_selling_lost_unit_rejected(client):
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], status="lost")
+    assert (await _sale(client, purchase["id"])).status_code == 409
+
+
+async def test_delete_sale_restocks_and_removes_transactions(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    sale = (await _sale(client, purchase["id"])).json()
+
+    assert (await client.delete(f"/turnover/sales/{sale['id']}")).status_code == 204
+    sources = [t["turnover_source"] for t in await _turnover_transactions(client)]
+    assert sources == ["purchase"]
+    assert await _purchase_status(client, purchase["id"]) == "in_stock"
