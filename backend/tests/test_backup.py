@@ -236,3 +236,47 @@ async def test_import_resets_sequence_past_uncommitted_concurrent_insert(
     )
     assert new_account.status_code == 201, new_account.text
     assert new_account.json()["id"] != reserved_id
+
+
+async def test_backup_roundtrip_keeps_allocation_profiles(client: AsyncClient, account_id):
+    envelope = (
+        await client.post("/accounts", json={"name": "Envelope", "type": "savings", "currency": "USD"})
+    ).json()["id"]
+    goal_id = (await client.post("/goals", json={"name": "Reserve", "target_amount": "500"})).json()["id"]
+    created = await client.post(
+        "/allocation/profiles",
+        json={
+            "name": "Regular",
+            "kind": "plan_fill",
+            "remainder_account_id": envelope,
+            "rules": [{"account_id": envelope, "amount": "100", "goal_id": goal_id}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    payload = (await client.get("/backup/export")).json()
+    await client.delete(f"/allocation/profiles/{created.json()['id']}")
+
+    import_resp = await client.post("/backup/import", json=payload)
+
+    assert import_resp.status_code == 200, import_resp.text
+    profiles = (await client.get("/allocation/profiles")).json()
+    assert [(p["name"], p["kind"], p["remainder_account_id"]) for p in profiles] == [("Regular", "plan_fill", envelope)]
+    rule = profiles[0]["rules"][0]
+    assert (rule["account_id"], rule["goal_id"]) == (envelope, goal_id)
+    # Sequences were reset past the restored ids: a new profile still saves.
+    again = await client.post(
+        "/allocation/profiles",
+        json={"name": "Second", "kind": "percent", "rules": [{"account_id": envelope, "percent": "50"}]},
+    )
+    assert again.status_code == 201, again.text
+
+
+async def test_backup_without_allocation_sections_still_imports(client: AsyncClient, account_id):
+    payload = (await client.get("/backup/export")).json()
+    payload.pop("allocation_profiles", None)
+    payload.pop("allocation_rules", None)
+
+    resp = await client.post("/backup/import", json=payload)
+
+    assert resp.status_code == 200, resp.text
+    assert (await client.get("/allocation/profiles")).json() == []

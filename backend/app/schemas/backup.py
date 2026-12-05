@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import (
     AccountType,
+    AllocationKind,
     AssetClass,
     CapitalRole,
     CategoryKind,
@@ -199,6 +200,28 @@ class RecurringTransactionBackup(BaseModel):
     is_active: bool
 
 
+class AllocationProfileBackup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    kind: AllocationKind
+    remainder_account_id: int | None
+    sort_order: int
+
+
+class AllocationRuleBackup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    profile_id: int
+    account_id: int
+    goal_id: int | None
+    amount: Decimal | None
+    percent: Decimal | None
+    sort_order: int
+
+
 class AppSettingsBackup(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -250,6 +273,10 @@ class BackupPayload(BaseModel):
     # Defaulted so a backup exported before recurring transactions existed
     # still imports cleanly under the same format version.
     recurring_transactions: list[RecurringTransactionBackup] = Field(default_factory=list)
+    # Defaulted so a backup exported before income allocation existed still
+    # imports cleanly under the same format version.
+    allocation_profiles: list[AllocationProfileBackup] = Field(default_factory=list)
+    allocation_rules: list[AllocationRuleBackup] = Field(default_factory=list)
     # Defaulted so a backup exported before the currency setting existed
     # still imports cleanly under the same format version.
     app_settings: AppSettingsBackup = Field(default_factory=lambda: AppSettingsBackup(currency="USD"))

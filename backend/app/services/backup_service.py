@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import APP_VERSION
 from app.models.account import Account
 from app.models.asset import Asset, AssetValuation
+from app.models.allocation import AllocationProfile, AllocationRule
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.crypto import CryptoHolding, CryptoPortfolio, CryptoTransaction
@@ -35,6 +36,8 @@ from app.schemas.backup import (
     AssetBackup,
     AssetValuationBackup,
     BackupPayload,
+    AllocationProfileBackup,
+    AllocationRuleBackup,
     BudgetBackup,
     CategoryBackup,
     CryptoHoldingBackup,
@@ -96,6 +99,18 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
     recurring_transactions = (
         await session.execute(scoped(select(RecurringTransaction), RecurringTransaction, user_id))
     ).scalars().all()
+    allocation_profiles = (
+        await session.execute(scoped(select(AllocationProfile), AllocationProfile, user_id))
+    ).scalars().all()
+    # allocation_rules has no user_id column of its own — same
+    # join-through-parent idiom as goal_contributions above.
+    allocation_rules = (
+        await session.execute(
+            select(AllocationRule)
+            .join(AllocationProfile, AllocationProfile.id == AllocationRule.profile_id)
+            .where(AllocationProfile.user_id == user_id)
+        )
+    ).scalars().all()
     app_settings = await get_or_create_app_settings(session, user_id)
 
     return BackupPayload(
@@ -121,6 +136,8 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
         goals=[GoalBackup.model_validate(row) for row in goals],
         goal_contributions=[GoalContributionBackup.model_validate(row) for row in goal_contributions],
         recurring_transactions=[RecurringTransactionBackup.model_validate(row) for row in recurring_transactions],
+        allocation_profiles=[AllocationProfileBackup.model_validate(row) for row in allocation_profiles],
+        allocation_rules=[AllocationRuleBackup.model_validate(row) for row in allocation_rules],
         app_settings=AppSettingsBackup.model_validate(app_settings),
     )
 
@@ -196,6 +213,20 @@ def _validate_references(payload: BackupPayload) -> None:
         if r.category_id is not None and r.category_id not in category_ids:
             raise HTTPException(400, f"Recurring transaction {r.id} references unknown category_id {r.category_id}")
 
+    profile_ids = {row.id for row in payload.allocation_profiles}
+    for p in payload.allocation_profiles:
+        if p.remainder_account_id is not None and p.remainder_account_id not in account_ids:
+            raise HTTPException(
+                400, f"Allocation profile {p.id} references unknown remainder_account_id {p.remainder_account_id}"
+            )
+    for r in payload.allocation_rules:
+        if r.profile_id not in profile_ids:
+            raise HTTPException(400, f"Allocation rule {r.id} references unknown profile_id {r.profile_id}")
+        if r.account_id not in account_ids:
+            raise HTTPException(400, f"Allocation rule {r.id} references unknown account_id {r.account_id}")
+        if r.goal_id is not None and r.goal_id not in goal_ids:
+            raise HTTPException(400, f"Allocation rule {r.id} references unknown goal_id {r.goal_id}")
+
 
 async def _reset_sequence(session: AsyncSession, table: str) -> None:
     """Bulk-inserting rows with explicit ids doesn't advance the table's
@@ -267,6 +298,9 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         await session.execute(delete(CryptoTransaction).where(CryptoTransaction.user_id == user_id))
         await session.execute(delete(CryptoHolding).where(CryptoHolding.user_id == user_id))
         await session.execute(delete(CryptoPortfolio).where(CryptoPortfolio.user_id == user_id))
+        # AllocationRule has no user_id of its own — deleting the scoped
+        # AllocationProfile cascades its rules, same as GoalContribution.
+        await session.execute(delete(AllocationProfile).where(AllocationProfile.user_id == user_id))
         await session.execute(delete(Budget).where(Budget.user_id == user_id))
         await session.execute(delete(Goal).where(Goal.user_id == user_id))
         await session.execute(delete(RecurringTransaction).where(RecurringTransaction.user_id == user_id))
@@ -341,6 +375,8 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         session.add_all(
             RecurringTransaction(**row.model_dump(), user_id=user_id) for row in payload.recurring_transactions
         )
+        session.add_all(AllocationProfile(**row.model_dump(), user_id=user_id) for row in payload.allocation_profiles)
+        session.add_all(AllocationRule(**row.model_dump()) for row in payload.allocation_rules)
         await session.flush()
 
         for row in payload.transactions:
@@ -362,6 +398,8 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         await _reset_sequence(session, "goals")
         await _reset_sequence(session, "goal_contributions")
         await _reset_sequence(session, "recurring_transactions")
+        await _reset_sequence(session, "allocation_profiles")
+        await _reset_sequence(session, "allocation_rules")
 
         # app_settings is a per-user row, looked up (or created if this is
         # the user's very first restore) via get_or_create_app_settings and
