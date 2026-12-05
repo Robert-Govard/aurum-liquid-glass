@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { NavLink } from "react-router-dom";
 import { Lock, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Logo } from "@/components/layout/Logo";
@@ -46,8 +47,8 @@ function NavList({ collapsed }: NavListProps) {
 
         const locked = item.premiumOnly && !user?.is_premium;
         return (
+          <Fragment key={item.to}>
           <NavLink
-            key={item.to}
             to={item.to}
             end={item.to === "/"}
             title={collapsed ? label : undefined}
@@ -67,6 +68,29 @@ function NavList({ collapsed }: NavListProps) {
               </span>
             )}
           </NavLink>
+          {/* Sub-pages, indented under their section — only while the
+              sidebar is expanded; collapsed, the section icon alone leads
+              to its first page, whose own tab strip lists the rest. */}
+          {item.children && !collapsed && (
+            <div className="ml-5 flex flex-col gap-0.5 border-l border-border pl-2">
+              {item.children.map((child) => (
+                <NavLink
+                  key={child.to}
+                  to={child.to}
+                  end
+                  className={({ isActive }) =>
+                    cn(
+                      "truncate rounded-md px-2 py-1.5 text-[13px] text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary",
+                      isActive && "bg-surface-2 font-medium text-text-primary"
+                    )
+                  }
+                >
+                  {t(child.labelKey)}
+                </NavLink>
+              ))}
+            </div>
+          )}
+          </Fragment>
         );
       })}
     </nav>

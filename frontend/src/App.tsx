@@ -25,6 +25,12 @@ import { ReportsPage } from "@/pages/ReportsPage";
 import { RoiPage } from "@/pages/RoiPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TransactionsPage } from "@/pages/TransactionsPage";
+import { TurnoverForecastPage } from "@/pages/turnover/TurnoverForecastPage";
+import { TurnoverMonthlyPage } from "@/pages/turnover/TurnoverMonthlyPage";
+import { TurnoverOverviewPage } from "@/pages/turnover/TurnoverOverviewPage";
+import { TurnoverProductsPage } from "@/pages/turnover/TurnoverProductsPage";
+import { TurnoverPurchasesPage } from "@/pages/turnover/TurnoverPurchasesPage";
+import { TurnoverSalesPage } from "@/pages/turnover/TurnoverSalesPage";
 
 export default function App() {
   const [collapsed, setCollapsed] = useLocalStorageState("aurum:sidebar-collapsed", false);
@@ -75,6 +81,12 @@ export default function App() {
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/budget" element={<BudgetPage />} />
             <Route path="/allocate" element={<AllocationPage />} />
+            <Route path="/turnover" element={<TurnoverOverviewPage />} />
+            <Route path="/turnover/purchases" element={<TurnoverPurchasesPage />} />
+            <Route path="/turnover/sales" element={<TurnoverSalesPage />} />
+            <Route path="/turnover/products" element={<TurnoverProductsPage />} />
+            <Route path="/turnover/monthly" element={<TurnoverMonthlyPage />} />
+            <Route path="/turnover/forecast" element={<TurnoverForecastPage />} />
             <Route path="/advice" element={<AdvicePage />} />
             <Route path="/goals" element={<GoalsPage />} />
             <Route path="/recurring" element={<RecurringPage />} />

@@ -651,3 +651,191 @@ export interface AllocationApplyResult {
   transfers_created: number;
   contributions_created: number;
 }
+
+// ---- «Оборот» (resale bookkeeping) — mirrors backend/app/schemas/turnover.py ----
+
+export type PurchaseStatus =
+  | "ordered"
+  | "paid"
+  | "in_transit"
+  | "received"
+  | "checking"
+  | "in_stock"
+  | "listed"
+  | "sold"
+  | "lost"
+  | "returned";
+export type SaleStatus = "completed" | "returned";
+
+export interface TurnoverSettings {
+  business_account_id: number | null;
+  start_date: string | null;
+  capital_goal: string;
+  profit_profile_id: number | null;
+  purchase_category_id: number | null;
+  sale_category_id: number | null;
+  sale_costs_category_id: number | null;
+  refund_category_id: number | null;
+  forecast_unit_cost: string;
+  forecast_sale_price: string;
+  forecast_sale_costs: string;
+  forecast_delay_months: number;
+  forecast_monthly_topup: string;
+}
+
+export type TurnoverSettingsInput = Partial<
+  Pick<
+    TurnoverSettings,
+    | "business_account_id"
+    | "start_date"
+    | "capital_goal"
+    | "profit_profile_id"
+    | "forecast_unit_cost"
+    | "forecast_sale_price"
+    | "forecast_sale_costs"
+    | "forecast_delay_months"
+    | "forecast_monthly_topup"
+  >
+>;
+
+export interface TurnoverProduct {
+  id: number;
+  name: string;
+  code_prefix: string;
+  planned_cost: string | null;
+  planned_price: string | null;
+  next_unit_code: string;
+  bought: number;
+  in_transit: number;
+  in_stock: number;
+  sold: number;
+  lost: number;
+  returned: number;
+  stock_value: string;
+  revenue: string;
+  profit: string;
+  losses: string;
+}
+
+export interface TurnoverProductInput {
+  name: string;
+  code_prefix: string;
+  planned_cost: string | null;
+  planned_price: string | null;
+}
+
+export interface TurnoverPurchase {
+  id: number;
+  product_id: number;
+  product_name: string;
+  unit_code: string;
+  seller: string | null;
+  ordered_date: string | null;
+  paid_date: string | null;
+  received_date: string | null;
+  listed_date: string | null;
+  write_off_date: string | null;
+  cost: string;
+  delivery_cost: string;
+  extra_cost: string;
+  full_cost: string;
+  status: PurchaseStatus;
+  paid_earlier: boolean;
+  refund_amount: string | null;
+  refund_date: string | null;
+  notes: string | null;
+  payment_transaction_id: number | null;
+  refund_transaction_id: number | null;
+  has_sale: boolean;
+}
+
+export type TurnoverPurchaseInput = Omit<
+  TurnoverPurchase,
+  "id" | "product_name" | "full_cost" | "payment_transaction_id" | "refund_transaction_id" | "has_sale"
+>;
+
+export interface TurnoverSale {
+  id: number;
+  purchase_id: number;
+  unit_code: string;
+  product_name: string;
+  sale_date: string;
+  price: string;
+  commission: string;
+  buyer_delivery: string;
+  other_costs: string;
+  status: SaleStatus;
+  notes: string | null;
+  full_cost: string;
+  revenue: string;
+  net_profit: string;
+  margin: string | null;
+  income_transaction_id: number | null;
+  costs_transaction_id: number | null;
+}
+
+export interface TurnoverSaleInput {
+  purchase_id: number;
+  sale_date: string;
+  price: string;
+  commission: string;
+  buyer_delivery: string;
+  other_costs: string;
+  status: SaleStatus;
+  notes: string | null;
+}
+
+export interface TurnoverMonthRow {
+  month: string;
+  bought_count: number;
+  bought_sum: string;
+  delivery_sum: string;
+  received_count: number;
+  sold_count: number;
+  revenue: string;
+  cogs: string;
+  sale_costs: string;
+  write_offs: string;
+  net_profit: string;
+  capital_end: string;
+}
+
+export type TurnoverWarning = "no_business_account" | "lost_without_date" | "sold_without_sale" | "paid_status_without_date";
+
+export interface TurnoverOverview {
+  as_of: string;
+  capital: string;
+  money: string;
+  in_transit_value: string;
+  in_stock_value: string;
+  capital_goal: string;
+  goal_progress: string;
+  revenue: string;
+  gross_profit: string;
+  net_profit: string;
+  avg_profit_per_unit: string | null;
+  margin: string | null;
+  bought: number;
+  sold: number;
+  in_transit: number;
+  in_stock: number;
+  lost_count: number;
+  lost_cost: string;
+  compensations: string;
+  net_loss: string;
+  this_month: TurnoverMonthRow;
+  prev_month: TurnoverMonthRow;
+  profit_split: { account_id: number; account_name: string; percent: string; amount: string }[];
+  warnings: TurnoverWarning[];
+}
+
+export interface TurnoverForecastScenario {
+  sales_per_month: number;
+  reach_month: string | null;
+  months_to_goal: number | null;
+  sales_to_goal: number | null;
+  profit_to_goal: string | null;
+  capital_12m: string;
+  sold_12m: number;
+  shortage_months_12m: number;
+}
