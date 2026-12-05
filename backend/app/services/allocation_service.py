@@ -11,18 +11,28 @@ Two kinds of profile (see models/enums.AllocationKind):
   units; rounding leftovers and unassigned percent go to the remainder
   account (or are reported as unallocated).
 """
-from decimal import Decimal
+import calendar
+from datetime import date
+from decimal import ROUND_FLOOR, Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.account import Account
 from app.models.allocation import AllocationProfile, AllocationRule
-from app.models.enums import AllocationKind
+from app.models.enums import AllocationKind, TransactionType
 from app.models.goal import Goal
-from app.schemas.allocation import AllocationProfileInput, AllocationProfileRead, AllocationRuleRead
+from app.models.transaction import Transaction
+from app.schemas.allocation import (
+    AllocationPreviewLine,
+    AllocationPreviewRequest,
+    AllocationPreviewResponse,
+    AllocationProfileInput,
+    AllocationProfileRead,
+    AllocationRuleRead,
+)
 from app.services.scoped import get_owned_or_404, scoped
 
 _EAGER = (
@@ -150,3 +160,95 @@ async def delete_profile(session: AsyncSession, profile_id: int, user_id: int) -
     profile = await get_profile(session, profile_id, user_id)
     await session.delete(profile)
     await session.commit()
+
+
+async def _net_transfers(
+    session: AsyncSession, account_ids: list[int], start: date, end: date, user_id: int
+) -> dict[int, Decimal]:
+    """Net TRANSFER flow per account within [start, end] (both inclusive, as _month_bounds returns them): money moved in
+    minus money moved out. Income and expenses don't count — an envelope
+    you've spent from is still "filled" for the month."""
+    result: dict[int, Decimal] = {account_id: Decimal("0") for account_id in account_ids}
+    if not account_ids:
+        return result
+    base = scoped(select(), Transaction, user_id).where(
+        Transaction.type == TransactionType.TRANSFER,
+        Transaction.date >= start,
+        Transaction.date <= end,
+    )
+    incoming = base.add_columns(Transaction.transfer_account_id, func.sum(Transaction.amount)).where(
+        Transaction.transfer_account_id.in_(account_ids)
+    ).group_by(Transaction.transfer_account_id)
+    outgoing = base.add_columns(Transaction.account_id, func.sum(Transaction.amount)).where(
+        Transaction.account_id.in_(account_ids)
+    ).group_by(Transaction.account_id)
+    for account_id, total in (await session.execute(incoming)).all():
+        result[account_id] += total
+    for account_id, total in (await session.execute(outgoing)).all():
+        result[account_id] -= total
+    return result
+
+
+def _month_bounds(year: int, month: int) -> tuple[date, date]:
+    """First and last day of the month, both inclusive. Kept local rather
+    than imported from budget_service so a change there can't shift what
+    counts as "already allocated" here."""
+    return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+
+
+def _floor(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("1"), rounding=ROUND_FLOOR)
+
+
+async def preview_allocation(
+    session: AsyncSession, payload: AllocationPreviewRequest, user_id: int
+) -> AllocationPreviewResponse:
+    profile = await get_profile(session, payload.profile_id, user_id)
+    today = date.today()
+    start, end = _month_bounds(payload.year or today.year, payload.month or today.month)
+    already = await _net_transfers(session, [rule.account_id for rule in profile.rules], start, end, user_id)
+
+    left = payload.amount
+    suggested: list[Decimal] = []
+    for rule in profile.rules:
+        if profile.kind == AllocationKind.PLAN_FILL:
+            need = max(Decimal("0"), (rule.amount or Decimal("0")) - already[rule.account_id])
+            give = min(need, left)
+        else:
+            give = min(_floor(payload.amount * (rule.percent or Decimal("0")) / 100), left)
+        suggested.append(give)
+        left -= give
+
+    remainder = Decimal("0")
+    unallocated = left
+    remainder_account: Account | None = None
+    if profile.remainder_account_id is not None:
+        remainder_account = await session.get(Account, profile.remainder_account_id)
+        unallocated = Decimal("0")
+        rule_accounts = [rule.account_id for rule in profile.rules]
+        if profile.remainder_account_id in rule_accounts:
+            suggested[rule_accounts.index(profile.remainder_account_id)] += left
+        else:
+            remainder = left
+
+    return AllocationPreviewResponse(
+        profile_id=profile.id,
+        kind=profile.kind,
+        amount=payload.amount,
+        lines=[
+            AllocationPreviewLine(
+                account_id=rule.account_id,
+                account_name=rule.account.name,
+                goal_id=rule.goal_id,
+                planned=rule.amount if profile.kind == AllocationKind.PLAN_FILL else None,
+                percent=rule.percent if profile.kind == AllocationKind.PERCENT else None,
+                already=already[rule.account_id],
+                suggested=give,
+            )
+            for rule, give in zip(profile.rules, suggested)
+        ],
+        remainder_account_id=profile.remainder_account_id,
+        remainder_account_name=remainder_account.name if remainder_account is not None else None,
+        remainder=remainder,
+        unallocated=unallocated,
+    )

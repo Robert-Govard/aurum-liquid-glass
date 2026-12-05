@@ -3,7 +3,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
 from app.models.user import User
-from app.schemas.allocation import AllocationProfileInput, AllocationProfileRead
+from app.schemas.allocation import (
+    AllocationPreviewRequest,
+    AllocationPreviewResponse,
+    AllocationProfileInput,
+    AllocationProfileRead,
+)
 from app.services import allocation_service as service
 
 router = APIRouter(prefix="/allocation", tags=["allocation"])
@@ -42,3 +47,12 @@ async def delete_profile_route(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await service.delete_profile(session, profile_id, current_user.id)
+
+
+@router.post("/preview", response_model=AllocationPreviewResponse)
+async def preview_route(
+    payload: AllocationPreviewRequest,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> AllocationPreviewResponse:
+    return await service.preview_allocation(session, payload, current_user.id)

@@ -44,3 +44,38 @@ class AllocationProfileRead(BaseModel):
     remainder_account_id: int | None
     sort_order: int
     rules: list[AllocationRuleRead]
+
+
+class AllocationPreviewRequest(BaseModel):
+    profile_id: int
+    amount: Decimal = Field(gt=0)
+    # Month whose transfers count as "already allocated" for PLAN_FILL —
+    # defaults to the current month.
+    year: int | None = Field(default=None, ge=2000, le=2100)
+    month: int | None = Field(default=None, ge=1, le=12)
+
+
+class AllocationPreviewLine(BaseModel):
+    account_id: int
+    account_name: str
+    goal_id: int | None
+    # Monthly plan (PLAN_FILL) or share (PERCENT); the other one is None.
+    planned: Decimal | None
+    percent: Decimal | None
+    # Net transfers into the account during the month (in minus out).
+    already: Decimal
+    suggested: Decimal
+
+
+class AllocationPreviewResponse(BaseModel):
+    profile_id: int
+    kind: AllocationKind
+    amount: Decimal
+    lines: list[AllocationPreviewLine]
+    remainder_account_id: int | None
+    remainder_account_name: str | None
+    # Goes to remainder_account_id. Zero when the remainder account is also
+    # one of the rules — the leftover is folded into that line instead.
+    remainder: Decimal
+    # Left on the source account: no remainder account configured.
+    unallocated: Decimal

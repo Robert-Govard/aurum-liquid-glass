@@ -156,3 +156,182 @@ async def test_deleting_goal_unlinks_rule(client: AsyncClient):
     rule = (await client.get("/allocation/profiles")).json()[0]["rules"][0]
     assert rule["goal_id"] is None
     assert rule["account_id"] == a
+
+
+# --- Preview ---------------------------------------------------------------
+
+
+async def _transfer(client: AsyncClient, source: int, target: int, amount: str, date: str = "2026-03-10") -> None:
+    resp = await client.post(
+        "/transactions",
+        json={
+            "account_id": source,
+            "transfer_account_id": target,
+            "type": "transfer",
+            "amount": amount,
+            "description": "move",
+            "date": date,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+
+
+async def _preview(client: AsyncClient, profile_id: int, amount: str, **extra) -> dict:
+    resp = await client.post(
+        "/allocation/preview", json={"profile_id": profile_id, "amount": amount, "year": 2026, "month": 3, **extra}
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def test_plan_fill_fills_in_priority_order(client: AsyncClient):
+    a, b, c = [await _account(client, n) for n in ("A", "B", "C")]
+    profile = (
+        await client.post(
+            "/allocation/profiles",
+            json=_plan_profile(
+                [
+                    {"account_id": a, "amount": "300"},
+                    {"account_id": b, "amount": "200"},
+                    {"account_id": c, "amount": "100"},
+                ]
+            ),
+        )
+    ).json()
+
+    result = await _preview(client, profile["id"], "400")
+
+    assert [money(line["suggested"]) for line in result["lines"]] == [money(300), money(100), money(0)]
+    assert [money(line["planned"]) for line in result["lines"]] == [money(300), money(200), money(100)]
+    assert money(result["unallocated"]) == money(0)
+    assert money(result["remainder"]) == money(0)
+
+
+async def test_plan_fill_counts_net_transfers(client: AsyncClient):
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+    b = await _account(client, "B")
+    await _transfer(client, source, a, "250")
+    await _transfer(client, a, b, "100")
+    # Outside the previewed month — must not count.
+    await _transfer(client, source, a, "999", date="2026-02-28")
+    # Spending from an envelope is not a transfer and must not count either.
+    await client.post(
+        "/transactions",
+        json={"account_id": a, "type": "expense", "amount": "40", "description": "spend", "date": "2026-03-11"},
+    )
+    profile = (
+        await client.post(
+            "/allocation/profiles",
+            json=_plan_profile([{"account_id": a, "amount": "300"}, {"account_id": b, "amount": "100"}]),
+        )
+    ).json()
+
+    result = await _preview(client, profile["id"], "1000")
+
+    line_a, line_b = result["lines"]
+    assert money(line_a["already"]) == money(150)
+    assert money(line_b["already"]) == money(100)
+    assert money(line_a["suggested"]) == money(150)
+    assert money(line_b["suggested"]) == money(0)
+    assert money(result["unallocated"]) == money(850)
+
+
+async def test_plan_fill_surplus_goes_to_remainder_account(client: AsyncClient):
+    a = await _account(client, "A")
+    with_remainder = (
+        await client.post(
+            "/allocation/profiles",
+            json=_plan_profile([{"account_id": a, "amount": "100"}], remainder_account_id=a),
+        )
+    ).json()
+    without = (
+        await client.post("/allocation/profiles", json=_plan_profile([{"account_id": a, "amount": "100"}]))
+    ).json()
+
+    merged = await _preview(client, with_remainder["id"], "150")
+    plain = await _preview(client, without["id"], "150")
+
+    assert money(merged["lines"][0]["suggested"]) == money(150)
+    assert money(merged["remainder"]) == money(0)
+    assert money(merged["unallocated"]) == money(0)
+    assert money(plain["lines"][0]["suggested"]) == money(100)
+    assert money(plain["unallocated"]) == money(50)
+
+
+async def test_remainder_account_outside_rules_gets_remainder(client: AsyncClient):
+    a = await _account(client, "A")
+    spare = await _account(client, "Spare")
+    profile = (
+        await client.post(
+            "/allocation/profiles",
+            json=_plan_profile([{"account_id": a, "amount": "100"}], remainder_account_id=spare),
+        )
+    ).json()
+
+    result = await _preview(client, profile["id"], "130")
+
+    assert result["remainder_account_id"] == spare
+    assert result["remainder_account_name"] == "Spare"
+    assert money(result["remainder"]) == money(30)
+    assert money(result["unallocated"]) == money(0)
+
+
+async def test_percent_split_floors_and_remainder(client: AsyncClient):
+    a, b, c = [await _account(client, n) for n in ("A", "B", "C")]
+    profile = (
+        await client.post(
+            "/allocation/profiles",
+            json=_percent_profile(
+                [
+                    {"account_id": a, "percent": "65"},
+                    {"account_id": b, "percent": "23"},
+                    {"account_id": c, "percent": "12"},
+                ]
+            ),
+        )
+    ).json()
+
+    result = await _preview(client, profile["id"], "1001")
+
+    assert [money(line["suggested"]) for line in result["lines"]] == [money(650), money(230), money(120)]
+    assert money(result["unallocated"]) == money(1)
+
+
+async def test_preview_rejects_non_positive_amount(client: AsyncClient):
+    a = await _account(client, "A")
+    profile = (
+        await client.post("/allocation/profiles", json=_plan_profile([{"account_id": a, "amount": "100"}]))
+    ).json()
+
+    for amount in ("0", "-5"):
+        resp = await client.post("/allocation/preview", json={"profile_id": profile["id"], "amount": amount})
+        assert resp.status_code == 422
+
+
+async def test_preview_other_users_profile_404(client: AsyncClient):
+    a = await _account(client, "A")
+    profile = (
+        await client.post("/allocation/profiles", json=_plan_profile([{"account_id": a, "amount": "100"}]))
+    ).json()
+    other = auth_headers((await register_user(client, "other@example.com"))["access_token"])
+
+    resp = await client.post(
+        "/allocation/preview", json={"profile_id": profile["id"], "amount": "100"}, headers=other
+    )
+
+    assert resp.status_code == 404
+
+
+async def test_plan_fill_counts_transfer_on_last_day_of_month(client: AsyncClient):
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+    await _transfer(client, source, a, "80", date="2026-03-31")
+    profile = (
+        await client.post("/allocation/profiles", json=_plan_profile([{"account_id": a, "amount": "100"}]))
+    ).json()
+
+    result = await _preview(client, profile["id"], "500")
+
+    assert money(result["lines"][0]["already"]) == money(80)
+    assert money(result["lines"][0]["suggested"]) == money(20)
