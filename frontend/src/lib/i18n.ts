@@ -643,6 +643,8 @@ const ru = {
   "turnover.forecast.sold12": "Продано за 12 мес.",
   "turnover.forecast.shortage12": "Месяцев без денег на закупку",
 
+  "transactions.form.turnoverLocked": "Операция создана в «Обороте»: сумма, дата, счёт и тип меняются там. Здесь можно поменять категорию, описание, заметку и метки.",
+
   "category.expenseSectionTitle": "Категории расходов",
   "category.incomeSectionTitle": "Категории доходов",
   "category.empty": "Категорий пока нет.",
@@ -1397,6 +1399,8 @@ const en: Record<keyof typeof ru, string> = {
   "turnover.forecast.capital12": "Capital in 12 months",
   "turnover.forecast.sold12": "Sold in 12 months",
   "turnover.forecast.shortage12": "Months short of cash",
+
+  "transactions.form.turnoverLocked": "Created by «Turnover»: amount, date, account and type are changed there. Here you can change the category, description, note and tags.",
 
   "category.expenseSectionTitle": "Expense categories",
   "category.incomeSectionTitle": "Income categories",

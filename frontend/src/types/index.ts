@@ -115,7 +115,12 @@ export interface Transaction {
   category: Category | null;
   tags: Tag[];
   splits: TransactionSplit[];
+  /** Set when «Оборот» created this row (a purchase, sale or refund owns
+   * it): its amount, date, account and type are changed there, not here. */
+  turnover_source?: TurnoverSource | null;
 }
+
+export type TurnoverSource = "purchase" | "refund" | "sale" | "sale_costs";
 
 export interface TransactionPage {
   items: Transaction[];

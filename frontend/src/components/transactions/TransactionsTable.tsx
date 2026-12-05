@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowLeftRight, CalendarSearch, Pencil, SquareDivide, StickyNote, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { Dialog } from "@/components/ui/Dialog";
 import { getCategoryIcon } from "@/lib/icons";
 import { formatCurrency, formatTransactionDate } from "@/lib/format";
@@ -56,7 +57,10 @@ export function TransactionsTable({ items, onEdit, onDelete, onJumpToMonth }: Tr
               </span>
 
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-text-primary">{tx.description}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-text-primary">{tx.description}</span>
+                  {tx.turnover_source && <Badge className="shrink-0 px-1.5 py-0 text-[10px]">{t("nav.turnover")}</Badge>}
+                </span>
                 <span className="block truncate text-xs text-text-muted">
                   {formatTransactionDate(tx.date, Boolean(onJumpToMonth))} · {tx.account.name}
                   {isTransfer && tx.transfer_account_id ? ` ${t("transactions.transferSuffix")}` : ""}
@@ -103,14 +107,18 @@ export function TransactionsTable({ items, onEdit, onDelete, onJumpToMonth }: Tr
                 >
                   <Pencil size={15} />
                 </button>
-                <button
-                  type="button"
-                  aria-label={t("common.delete")}
-                  onClick={() => onDelete(tx)}
-                  className="rounded-md p-1.5 text-text-muted hover:bg-surface-2 hover:text-danger"
-                >
-                  <Trash2 size={15} />
-                </button>
+                {/* «Оборот» rows are deleted together with their purchase or
+                    sale — the API refuses deleting them here (409). */}
+                {!tx.turnover_source && (
+                  <button
+                    type="button"
+                    aria-label={t("common.delete")}
+                    onClick={() => onDelete(tx)}
+                    className="rounded-md p-1.5 text-text-muted hover:bg-surface-2 hover:text-danger"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
               </span>
             </li>
           );

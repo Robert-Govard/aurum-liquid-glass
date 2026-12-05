@@ -54,6 +54,16 @@ function toCents(value: string): number {
   return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
 }
 
+const LOCKED_FIELDS = ["amount", "date", "account_id", "transfer_account_id", "type"] as const;
+
+/** The API refuses (409) any patch of a «Оборот» row that even mentions
+ * its money fields, unchanged or not — so they are left out of the patch. */
+function withoutLockedFields(payload: TransactionInput): Partial<TransactionInput> {
+  const patch: Partial<TransactionInput> = { ...payload };
+  for (const key of LOCKED_FIELDS) delete patch[key];
+  return patch;
+}
+
 export function TransactionFormModal({ open, onClose, transaction }: TransactionFormModalProps) {
   const { t, language } = useTranslation();
   const { data: accounts } = useAccounts();
@@ -66,6 +76,9 @@ export function TransactionFormModal({ open, onClose, transaction }: Transaction
   const [splitMode, setSplitMode] = useState(false);
   const [splitRows, setSplitRows] = useState<SplitRowState[]>([emptySplitRow(), emptySplitRow()]);
   const [error, setError] = useState<string | null>(null);
+  // «Оборот» owns this row's money: amount, date, account and type are
+  // read-only here and changed in the purchase or sale instead.
+  const locked = Boolean(transaction?.turnover_source);
 
   useEffect(() => {
     if (!open) return;
@@ -240,7 +253,7 @@ export function TransactionFormModal({ open, onClose, transaction }: Transaction
 
     try {
       if (transaction) {
-        await updateTransaction.mutateAsync({ id: transaction.id, input: payload });
+        await updateTransaction.mutateAsync({ id: transaction.id, input: locked ? withoutLockedFields(payload) : payload });
       } else {
         await createTransaction.mutateAsync(payload);
       }
@@ -257,10 +270,12 @@ export function TransactionFormModal({ open, onClose, transaction }: Transaction
       title={transaction ? t("transactions.form.editTitle") : t("transactions.form.newTitle")}
     >
       <form onSubmit={handleSubmit} className="space-y-3">
+        {locked && <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-text-secondary">{t("transactions.form.turnoverLocked")}</p>}
         <div>
           <Label htmlFor="type">{t("transactions.form.typeLabel")}</Label>
           <Select
             id="type"
+            disabled={locked}
             value={form.type}
             onChange={(event) => {
               const nextType = event.target.value as TransactionType;
@@ -283,6 +298,7 @@ export function TransactionFormModal({ open, onClose, transaction }: Transaction
               step="0.01"
               min="0.01"
               required
+              disabled={locked}
               value={form.amount}
               onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))}
             />
@@ -293,6 +309,7 @@ export function TransactionFormModal({ open, onClose, transaction }: Transaction
               id="date"
               type="date"
               required
+              disabled={locked}
               value={form.date}
               onChange={(event) => setForm((prev) => ({ ...prev, date: event.target.value }))}
             />
@@ -315,6 +332,7 @@ export function TransactionFormModal({ open, onClose, transaction }: Transaction
           <Select
             id="account"
             required
+            disabled={locked}
             value={form.account_id}
             onChange={(event) => setForm((prev) => ({ ...prev, account_id: event.target.value }))}
           >

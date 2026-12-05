@@ -182,13 +182,17 @@ function MonthCompare({ thisMonth, prevMonth }: { thisMonth: TurnoverMonthRow; p
 function ProfitSplit({ overview: o, onOpenSettings }: { overview: TurnoverOverview; onOpenSettings: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { data: settings } = useTurnoverSettings();
   const profit = Number(o.this_month.net_profit);
+  const allocateUrl = `/allocate?amount=${encodeURIComponent(o.this_month.net_profit)}${
+    settings?.profit_profile_id ? `&profile=${settings.profit_profile_id}` : ""
+  }`;
   return (
     <Card>
       <CardHeader>
         <CardTitle>{t("turnover.overview.split")}</CardTitle>
         {o.profit_split.length > 0 && (
-          <Button variant="secondary" onClick={() => navigate(`/allocate?amount=${encodeURIComponent(o.this_month.net_profit)}`)}>
+          <Button variant="secondary" onClick={() => navigate(allocateUrl)}>
             <Split size={16} />
             {t("turnover.overview.splitGo")}
           </Button>

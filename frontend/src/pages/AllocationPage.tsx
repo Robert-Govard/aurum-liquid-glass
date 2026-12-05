@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
@@ -44,8 +45,14 @@ export function AllocationPage() {
   const { data: accounts } = useAccounts();
   const apply = useApplyAllocation();
 
-  const [amount, setAmount] = useState("");
-  const [profileId, setProfileId] = useState<number | null>(null);
+  // «Оборот» links here with ?amount=<month's profit>&profile=<id> so the
+  // split opens pre-filled; both are only a starting point the user edits.
+  const [searchParams] = useSearchParams();
+  const [amount, setAmount] = useState(() => {
+    const fromLink = Number(searchParams.get("amount"));
+    return fromLink > 0 ? fromLink.toFixed(2) : "";
+  });
+  const [profileId, setProfileId] = useState<number | null>(() => Number(searchParams.get("profile")) || null);
   const [sourceId, setSourceId] = useState<string>("");
   const [values, setValues] = useState<Record<number, string>>({});
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
