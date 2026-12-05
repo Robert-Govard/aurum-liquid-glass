@@ -296,3 +296,40 @@ async def test_delete_sale_restocks_and_removes_transactions(client):
     sources = [t["turnover_source"] for t in await _turnover_transactions(client)]
     assert sources == ["purchase"]
     assert await _purchase_status(client, purchase["id"]) == "in_stock"
+
+
+# --- Locked transactions ------------------------------------------------------
+
+
+async def _paid_purchase_txn(client) -> dict:
+    await _setup_business(client)
+    product = await _product(client)
+    await _purchase(client, product["id"], paid_date="2026-11-07")
+    return (await _turnover_transactions(client))[0]
+
+
+async def test_turnover_transaction_amount_edit_is_409(client):
+    txn = await _paid_purchase_txn(client)
+    for change in ({"amount": "5"}, {"date": "2026-01-01"}, {"type": "income"}):
+        resp = await client.patch(f"/transactions/{txn['id']}", json=change)
+        assert resp.status_code == 409, change
+        assert "Оборот" in resp.json()["detail"]
+    other = await _account(client, "Other")
+    assert (await client.patch(f"/transactions/{txn['id']}", json={"account_id": other})).status_code == 409
+
+
+async def test_turnover_transaction_note_and_category_editable(client):
+    txn = await _paid_purchase_txn(client)
+    resp = await client.patch(f"/transactions/{txn['id']}", json={"notes": "checked"})
+    assert resp.status_code == 200
+    assert resp.json()["notes"] == "checked"
+
+
+async def test_turnover_transaction_delete_is_409(client):
+    txn = await _paid_purchase_txn(client)
+    assert (await client.delete(f"/transactions/{txn['id']}")).status_code == 409
+
+
+async def test_transaction_read_exposes_turnover_source(client):
+    txn = await _paid_purchase_txn(client)
+    assert txn["turnover_source"] == "purchase"

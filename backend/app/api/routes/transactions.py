@@ -111,6 +111,14 @@ async def _build_splits(
     return [TransactionSplit(category_id=s.category_id, amount=s.amount, note=s.note) for s in splits]
 
 
+# Rows «Оборот» created (Transaction.turnover_source set) belong to a
+# purchase or sale: their money fields change there, so the purchase/sale
+# and its transactions never disagree. Category, notes and tags stay
+# editable here.
+_TURNOVER_LOCKED_FIELDS = {"amount", "date", "account_id", "transfer_account_id", "type"}
+_TURNOVER_LOCKED_DETAIL = "Эта операция создана в «Обороте» — меняйте её там"
+
+
 @router.get("", response_model=TransactionPage)
 async def list_transactions(
     year: int | None = Query(default=None, ge=2000, le=2100),
@@ -279,6 +287,8 @@ async def update_transaction(
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
     updates = payload.model_dump(exclude_unset=True, exclude={"tag_ids", "splits"})
+    if transaction.turnover_source and _TURNOVER_LOCKED_FIELDS & updates.keys():
+        raise HTTPException(status_code=409, detail=_TURNOVER_LOCKED_DETAIL)
     # Checks run against the row as it would look after the patch, not just
     # the fields sent: switching type alone can invalidate fields left
     # untouched.
@@ -345,5 +355,7 @@ async def delete_transaction(
     current_user: User = Depends(get_current_user),
 ) -> None:
     transaction = await get_owned_or_404(session, Transaction, transaction_id, current_user.id, detail="Transaction not found")
+    if transaction.turnover_source:
+        raise HTTPException(status_code=409, detail=_TURNOVER_LOCKED_DETAIL)
     await session.delete(transaction)
     await session.commit()
