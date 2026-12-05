@@ -201,6 +201,17 @@ async def test_delete_purchase_removes_its_transactions(client):
     assert (await client.get("/turnover/purchases")).json() == []
 
 
+async def test_next_code_skips_codes_left_after_a_delete(client):
+    await _setup_business(client)
+    product = await _product(client)
+    first = await _purchase(client, product["id"], unit_code="WID-001")
+    await _purchase(client, product["id"], unit_code="WID-002")
+    await client.delete(f"/turnover/purchases/{first['id']}")
+
+    products = (await client.get("/turnover/products")).json()
+    assert products[0]["next_unit_code"] == "WID-003"
+
+
 async def test_unit_code_unique_per_user(client):
     product = await _product(client)
     await _purchase(client, product["id"])
@@ -271,6 +282,18 @@ async def test_sale_returned_removes_income_keeps_costs_and_restocks(client):
     sources = sorted(t["turnover_source"] for t in await _turnover_transactions(client))
     assert sources == ["purchase", "sale_costs"]
     assert await _purchase_status(client, purchase["id"]) == "in_stock"
+
+
+async def test_editing_a_returned_sale_keeps_a_resold_unit_sold(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    returned = (await _sale(client, purchase["id"], status="returned")).json()
+    assert (await _sale(client, purchase["id"], sale_date="2026-12-03")).status_code == 201
+
+    resp = await client.patch(f"/turnover/sales/{returned['id']}", json={"notes": "buyer changed mind"})
+    assert resp.status_code == 200, resp.text
+    assert await _purchase_status(client, purchase["id"]) == "sold"
 
 
 async def test_second_completed_sale_of_same_unit_rejected(client):

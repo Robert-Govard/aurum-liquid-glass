@@ -5,7 +5,7 @@ commit, so a purchase or sale and its transactions never disagree."""
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -93,10 +93,15 @@ async def update_settings(session: AsyncSession, payload: TurnoverSettingsUpdate
 
 
 async def _next_unit_code(session: AsyncSession, product: TurnoverProduct) -> str:
-    count = (
-        await session.execute(select(func.count()).where(TurnoverPurchase.product_id == product.id))
-    ).scalar_one()
-    return f"{product.code_prefix}-{count + 1:03d}"
+    """Prefix + the number after the highest one in use (never the count of
+    purchases: after a delete in the middle the count points at a code that
+    is still taken). Codes without a numeric tail only add to the count."""
+    codes = (
+        await session.execute(select(TurnoverPurchase.unit_code).where(TurnoverPurchase.product_id == product.id))
+    ).scalars().all()
+    head = f"{product.code_prefix}-"
+    numbers = [int(code[len(head):]) for code in codes if code.startswith(head) and code[len(head):].isdigit()]
+    return f"{head}{max([len(codes), *numbers]) + 1:03d}"
 
 
 async def product_to_read(session: AsyncSession, product: TurnoverProduct) -> ProductRead:
@@ -450,10 +455,13 @@ async def _ensure_sellable(session: AsyncSession, purchase: TurnoverPurchase, ex
         raise HTTPException(status_code=409, detail="This unit is already sold")
 
 
-def _apply_sale_to_stock(sale: TurnoverSale) -> None:
+def _apply_sale_to_stock(sale: TurnoverSale, was_completed: bool) -> None:
+    """A completed sale marks its unit sold; a sale that stops being
+    completed puts it back in stock. Editing a sale that was already a
+    return leaves the unit alone — it may have been resold since."""
     if sale.status == SaleStatus.COMPLETED:
         sale.purchase.status = PurchaseStatus.SOLD
-    elif sale.purchase.status == PurchaseStatus.SOLD:
+    elif was_completed and sale.purchase.status == PurchaseStatus.SOLD:
         sale.purchase.status = PurchaseStatus.IN_STOCK
 
 
@@ -466,7 +474,7 @@ async def create_sale(session: AsyncSession, payload: SaleInput, user_id: int) -
     sale.purchase = purchase
     session.add(sale)
     await session.flush()
-    _apply_sale_to_stock(sale)
+    _apply_sale_to_stock(sale, was_completed=False)
     await sync_sale_money(session, sale, settings)
     await session.commit()
     return await get_sale(session, sale.id, user_id)
@@ -477,9 +485,10 @@ async def update_sale(session: AsyncSession, sale_id: int, payload: SaleUpdate, 
     updates = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if v is not None or k == "notes"}
     if updates.get("status") == SaleStatus.COMPLETED and sale.status != SaleStatus.COMPLETED:
         await _ensure_sellable(session, sale.purchase, sale.id)
+    was_completed = sale.status == SaleStatus.COMPLETED
     for field, value in updates.items():
         setattr(sale, field, value)
-    _apply_sale_to_stock(sale)
+    _apply_sale_to_stock(sale, was_completed)
     settings = await get_settings(session, user_id)
     await sync_sale_money(session, sale, settings)
     await session.commit()
