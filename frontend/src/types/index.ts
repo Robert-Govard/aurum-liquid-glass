@@ -570,3 +570,78 @@ export interface HealthStatus {
   version: string;
 }
 
+
+// --- Income allocation (see backend services/allocation_service.py) ---
+
+/** plan_fill — top envelopes up to their monthly plan in priority order;
+ * percent — give each envelope a fixed share of the amount. */
+export type AllocationKind = "plan_fill" | "percent";
+
+export interface AllocationRule {
+  id: number;
+  account_id: number;
+  account_name: string;
+  goal_id: number | null;
+  goal_name: string | null;
+  amount: string | null;
+  percent: string | null;
+  sort_order: number;
+}
+
+export interface AllocationProfile {
+  id: number;
+  name: string;
+  kind: AllocationKind;
+  remainder_account_id: number | null;
+  sort_order: number;
+  rules: AllocationRule[];
+}
+
+export interface AllocationRuleInput {
+  account_id: number;
+  goal_id: number | null;
+  amount: string | null;
+  percent: string | null;
+}
+
+/** Rule priority is the array order — the first rule is filled first. */
+export interface AllocationProfileInput {
+  name: string;
+  kind: AllocationKind;
+  remainder_account_id: number | null;
+  rules: AllocationRuleInput[];
+}
+
+export interface AllocationPreviewLine {
+  account_id: number;
+  account_name: string;
+  goal_id: number | null;
+  planned: string | null;
+  percent: string | null;
+  /** Net transfers into the account this month (in minus out). */
+  already: string;
+  suggested: string;
+}
+
+export interface AllocationPreview {
+  profile_id: number;
+  kind: AllocationKind;
+  amount: string;
+  lines: AllocationPreviewLine[];
+  remainder_account_id: number | null;
+  remainder_account_name: string | null;
+  remainder: string;
+  unallocated: string;
+}
+
+export interface AllocationApplyInput {
+  source_account_id: number;
+  date: string;
+  note: string | null;
+  lines: Array<{ account_id: number; amount: string; goal_id: number | null }>;
+}
+
+export interface AllocationApplyResult {
+  transfers_created: number;
+  contributions_created: number;
+}

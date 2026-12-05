@@ -1,0 +1,290 @@
+import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { Dialog } from "@/components/ui/Dialog";
+import { Button } from "@/components/ui/Button";
+import { Input, Label } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
+import { useAccounts } from "@/hooks/useAccounts";
+import { useGoals } from "@/hooks/useGoals";
+import { useDeleteAllocationProfile, useSaveAllocationProfile } from "@/hooks/useAllocation";
+import { ApiError } from "@/api/client";
+import { useTranslation } from "@/lib/i18n";
+import type { AllocationKind, AllocationProfile } from "@/types";
+
+interface AllocationProfileModalProps {
+  open: boolean;
+  onClose: () => void;
+  /** null = create a new profile. */
+  profile: AllocationProfile | null;
+  onSaved?: (profileId: number) => void;
+}
+
+interface RuleRow {
+  account_id: string;
+  value: string;
+  goal_id: string;
+}
+
+interface FormState {
+  name: string;
+  kind: AllocationKind;
+  remainder_account_id: string;
+  rules: RuleRow[];
+}
+
+const EMPTY_FORM: FormState = { name: "", kind: "plan_fill", remainder_account_id: "", rules: [] };
+
+function toForm(profile: AllocationProfile): FormState {
+  return {
+    name: profile.name,
+    kind: profile.kind,
+    remainder_account_id: profile.remainder_account_id ? String(profile.remainder_account_id) : "",
+    rules: profile.rules.map((rule) => ({
+      account_id: String(rule.account_id),
+      value: String(Number(profile.kind === "plan_fill" ? rule.amount : rule.percent)),
+      goal_id: rule.goal_id ? String(rule.goal_id) : "",
+    })),
+  };
+}
+
+export function AllocationProfileModal({ open, onClose, profile, onSaved }: AllocationProfileModalProps) {
+  const { t } = useTranslation();
+  const { data: accounts } = useAccounts();
+  const { data: goals } = useGoals();
+  const save = useSaveAllocationProfile();
+  const remove = useDeleteAllocationProfile();
+
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setForm(profile ? toForm(profile) : EMPTY_FORM);
+    setError(null);
+  }, [open, profile]);
+
+  const activeAccounts = (accounts ?? []).filter((account) => !account.is_archived);
+  const usedAccountIds = new Set(form.rules.map((rule) => rule.account_id));
+  const percentTotal = form.rules.reduce((sum, rule) => sum + (Number(rule.value) || 0), 0);
+
+  function updateRule(index: number, patch: Partial<RuleRow>) {
+    setForm((prev) => ({ ...prev, rules: prev.rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)) }));
+  }
+
+  function moveRule(index: number, delta: -1 | 1) {
+    setForm((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.rules.length) return prev;
+      const rules = [...prev.rules];
+      [rules[index], rules[target]] = [rules[target], rules[index]];
+      return { ...prev, rules };
+    });
+  }
+
+  function addRule() {
+    const free = activeAccounts.find((account) => !usedAccountIds.has(String(account.id)));
+    if (!free) return;
+    setForm((prev) => ({ ...prev, rules: [...prev.rules, { account_id: String(free.id), value: "", goal_id: "" }] }));
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    const isPlan = form.kind === "plan_fill";
+    try {
+      const saved = await save.mutateAsync({
+        id: profile?.id ?? null,
+        input: {
+          name: form.name.trim(),
+          kind: form.kind,
+          remainder_account_id: form.remainder_account_id ? Number(form.remainder_account_id) : null,
+          rules: form.rules.map((rule) => ({
+            account_id: Number(rule.account_id),
+            goal_id: rule.goal_id ? Number(rule.goal_id) : null,
+            amount: isPlan ? rule.value : null,
+            percent: isPlan ? null : rule.value,
+          })),
+        },
+      });
+      onSaved?.(saved.id);
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t("allocation.form.saveError"));
+    }
+  }
+
+  async function handleDelete() {
+    if (!profile || !window.confirm(t("allocation.form.confirmDelete", { name: profile.name }))) return;
+    await remove.mutateAsync(profile.id);
+    onClose();
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={profile ? t("allocation.form.editTitle") : t("allocation.form.newTitle")}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="allocation-name">{t("allocation.form.nameLabel")}</Label>
+            <Input
+              id="allocation-name"
+              required
+              maxLength={100}
+              placeholder={t("allocation.form.namePlaceholder")}
+              value={form.name}
+              onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+            />
+          </div>
+          <div>
+            <Label htmlFor="allocation-kind">{t("allocation.form.kindLabel")}</Label>
+            <Select
+              id="allocation-kind"
+              value={form.kind}
+              onChange={(event) => setForm((prev) => ({ ...prev, kind: event.target.value as AllocationKind }))}
+            >
+              <option value="plan_fill">{t("allocation.kind.plan_fill")}</option>
+              <option value="percent">{t("allocation.kind.percent")}</option>
+            </Select>
+          </div>
+        </div>
+        <p className="text-xs text-text-muted">{t(`allocation.kindHint.${form.kind}`)}</p>
+
+        <div className="space-y-2">
+          <Label>{t("allocation.form.rulesLabel")}</Label>
+          {form.rules.length === 0 && <p className="text-sm text-text-muted">{t("allocation.form.noRules")}</p>}
+          {form.rules.map((rule, index) => (
+            <div key={index} className="rounded-xl border border-border p-2.5">
+              <div className="flex items-center gap-2">
+                <span className="w-5 shrink-0 text-xs tabular-nums text-text-muted">{index + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <Select
+                    aria-label={t("allocation.form.accountLabel")}
+                    value={rule.account_id}
+                    onChange={(event) => updateRule(index, { account_id: event.target.value })}
+                  >
+                    {activeAccounts
+                      .filter((account) => account.id === Number(rule.account_id) || !usedAccountIds.has(String(account.id)))
+                      .map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+                <span className="flex shrink-0">
+                  <button
+                    type="button"
+                    aria-label={t("allocation.form.moveUp")}
+                    disabled={index === 0}
+                    onClick={() => moveRule(index, -1)}
+                    className="rounded-md p-1.5 text-text-muted hover:bg-surface-2 disabled:opacity-30"
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t("allocation.form.moveDown")}
+                    disabled={index === form.rules.length - 1}
+                    onClick={() => moveRule(index, 1)}
+                    className="rounded-md p-1.5 text-text-muted hover:bg-surface-2 disabled:opacity-30"
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t("common.delete")}
+                    onClick={() => setForm((prev) => ({ ...prev, rules: prev.rules.filter((_, i) => i !== index) }))}
+                    className="rounded-md p-1.5 text-text-muted hover:bg-surface-2 hover:text-danger"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 pl-7 sm:grid-cols-2">
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  required
+                  min="0.01"
+                  step="0.01"
+                  max={form.kind === "percent" ? "100" : undefined}
+                  aria-label={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
+                  placeholder={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
+                  value={rule.value}
+                  onChange={(event) => updateRule(index, { value: event.target.value })}
+                />
+                <Select
+                  aria-label={t("allocation.form.goalLabel")}
+                  value={rule.goal_id}
+                  onChange={(event) => updateRule(index, { goal_id: event.target.value })}
+                >
+                  <option value="">{t("allocation.form.noGoal")}</option>
+                  {(goals ?? []).map((goal) => (
+                    <option key={goal.id} value={goal.id}>
+                      {t("allocation.form.goalOption", { name: goal.name })}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full"
+            disabled={activeAccounts.length === usedAccountIds.size}
+            onClick={addRule}
+          >
+            <Plus size={16} />
+            {t("allocation.form.addRule")}
+          </Button>
+          {form.kind === "percent" && (
+            <p className={percentTotal > 100 ? "text-xs text-danger" : "text-xs text-text-muted"}>
+              {t("allocation.form.percentTotal", { total: Number(percentTotal.toFixed(2)) })}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <Label htmlFor="allocation-remainder">{t("allocation.form.remainderLabel")}</Label>
+          <Select
+            id="allocation-remainder"
+            value={form.remainder_account_id}
+            onChange={(event) => setForm((prev) => ({ ...prev, remainder_account_id: event.target.value }))}
+          >
+            <option value="">{t("allocation.form.noRemainder")}</option>
+            {activeAccounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        {error && <p className="text-sm text-danger">{error}</p>}
+
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-between">
+          {profile ? (
+            <Button type="button" variant="ghost" className="text-danger" onClick={handleDelete}>
+              <Trash2 size={15} />
+              {t("common.delete")}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={save.isPending || form.rules.length === 0}>
+              {save.isPending ? t("common.saving") : t("common.save")}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

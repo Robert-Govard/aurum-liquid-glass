@@ -12,6 +12,7 @@ import { AccountsPage } from "@/pages/AccountsPage";
 import { AdminPage } from "@/pages/AdminPage";
 import { AdvicePage } from "@/pages/AdvicePage";
 import { BudgetPage } from "@/pages/BudgetPage";
+import { AllocationPage } from "@/pages/AllocationPage";
 import { CashFlowPage } from "@/pages/CashFlowPage";
 import { CategoriesPage } from "@/pages/CategoriesPage";
 import { CryptoPage } from "@/pages/CryptoPage";
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="/transactions/import" element={<CsvImportPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/budget" element={<BudgetPage />} />
+            <Route path="/allocate" element={<AllocationPage />} />
             <Route path="/advice" element={<AdvicePage />} />
             <Route path="/goals" element={<GoalsPage />} />
             <Route path="/recurring" element={<RecurringPage />} />
