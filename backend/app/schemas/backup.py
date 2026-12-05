@@ -12,8 +12,10 @@ from app.models.enums import (
     CapitalRole,
     CategoryKind,
     CryptoTransactionType,
+    PurchaseStatus,
     RecurringFrequency,
     RiskLevel,
+    SaleStatus,
     TransactionType,
 )
 
@@ -71,6 +73,9 @@ class TransactionBackup(BaseModel):
     # explicitly in build_backup() from the `tags` relationship, since
     # from_attributes can't map a `tags` relationship to a `tag_ids` field.
     tag_ids: list[int] = Field(default_factory=list)
+    # Defaulted so a backup exported before «Оборот» existed still imports
+    # cleanly under the same format version.
+    turnover_source: str | None = None
 
 
 class TransactionSplitBackup(BaseModel):
@@ -241,6 +246,74 @@ class AppSettingsBackup(BaseModel):
     idle_cash_threshold_days: int = 60
 
 
+class TurnoverSettingsBackup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    business_account_id: int | None
+    start_date: date_ | None
+    capital_goal: Decimal
+    profit_profile_id: int | None
+    purchase_category_id: int | None
+    sale_category_id: int | None
+    sale_costs_category_id: int | None
+    refund_category_id: int | None
+    forecast_unit_cost: Decimal
+    forecast_sale_price: Decimal
+    forecast_sale_costs: Decimal
+    forecast_delay_months: int
+    forecast_monthly_topup: Decimal
+
+
+class TurnoverProductBackup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    code_prefix: str
+    planned_cost: Decimal | None
+    planned_price: Decimal | None
+
+
+class TurnoverPurchaseBackup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int
+    unit_code: str
+    seller: str | None
+    ordered_date: date_ | None
+    paid_date: date_ | None
+    received_date: date_ | None
+    listed_date: date_ | None
+    write_off_date: date_ | None
+    cost: Decimal
+    delivery_cost: Decimal
+    extra_cost: Decimal
+    status: PurchaseStatus
+    paid_earlier: bool
+    refund_amount: Decimal | None
+    refund_date: date_ | None
+    notes: str | None
+    payment_transaction_id: int | None
+    refund_transaction_id: int | None
+
+
+class TurnoverSaleBackup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    purchase_id: int
+    sale_date: date_
+    price: Decimal
+    commission: Decimal
+    buyer_delivery: Decimal
+    other_costs: Decimal
+    status: SaleStatus
+    notes: str | None
+    income_transaction_id: int | None
+    costs_transaction_id: int | None
+
+
 class BackupPayload(BaseModel):
     """A full, portable snapshot of every table. `aurum_backup_version` is
     checked on import so an incompatible/future file is rejected cleanly
@@ -282,3 +355,9 @@ class BackupPayload(BaseModel):
     # Defaulted so a backup exported before the currency setting existed
     # still imports cleanly under the same format version.
     app_settings: AppSettingsBackup = Field(default_factory=lambda: AppSettingsBackup(currency="USD"))
+    # Defaulted so a backup exported before «Оборот» existed still imports
+    # cleanly under the same format version.
+    turnover_settings: TurnoverSettingsBackup | None = None
+    turnover_products: list[TurnoverProductBackup] = Field(default_factory=list)
+    turnover_purchases: list[TurnoverPurchaseBackup] = Field(default_factory=list)
+    turnover_sales: list[TurnoverSaleBackup] = Field(default_factory=list)

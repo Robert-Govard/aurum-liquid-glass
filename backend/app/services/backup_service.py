@@ -23,6 +23,7 @@ from app.core.config import APP_VERSION
 from app.models.account import Account
 from app.models.asset import Asset, AssetValuation
 from app.models.allocation import AllocationProfile, AllocationRule
+from app.models.turnover import TurnoverProduct, TurnoverPurchase, TurnoverSale, TurnoverSettings
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.crypto import CryptoHolding, CryptoPortfolio, CryptoTransaction
@@ -49,6 +50,10 @@ from app.schemas.backup import (
     TagBackup,
     TransactionBackup,
     TransactionSplitBackup,
+    TurnoverProductBackup,
+    TurnoverPurchaseBackup,
+    TurnoverSaleBackup,
+    TurnoverSettingsBackup,
 )
 from app.services.scoped import scoped
 from app.services.settings_service import get_or_create_app_settings
@@ -112,6 +117,14 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
         )
     ).scalars().all()
     app_settings = await get_or_create_app_settings(session, user_id)
+    turnover_settings = (
+        await session.execute(scoped(select(TurnoverSettings), TurnoverSettings, user_id))
+    ).scalar_one_or_none()
+    turnover_products = (await session.execute(scoped(select(TurnoverProduct), TurnoverProduct, user_id))).scalars().all()
+    turnover_purchases = (
+        await session.execute(scoped(select(TurnoverPurchase), TurnoverPurchase, user_id))
+    ).scalars().all()
+    turnover_sales = (await session.execute(scoped(select(TurnoverSale), TurnoverSale, user_id))).scalars().all()
 
     return BackupPayload(
         aurum_backup_version=BACKUP_FORMAT_VERSION,
@@ -139,6 +152,10 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
         allocation_profiles=[AllocationProfileBackup.model_validate(row) for row in allocation_profiles],
         allocation_rules=[AllocationRuleBackup.model_validate(row) for row in allocation_rules],
         app_settings=AppSettingsBackup.model_validate(app_settings),
+        turnover_settings=TurnoverSettingsBackup.model_validate(turnover_settings) if turnover_settings else None,
+        turnover_products=[TurnoverProductBackup.model_validate(row) for row in turnover_products],
+        turnover_purchases=[TurnoverPurchaseBackup.model_validate(row) for row in turnover_purchases],
+        turnover_sales=[TurnoverSaleBackup.model_validate(row) for row in turnover_sales],
     )
 
 
@@ -227,6 +244,37 @@ def _validate_references(payload: BackupPayload) -> None:
         if r.goal_id is not None and r.goal_id not in goal_ids:
             raise HTTPException(400, f"Allocation rule {r.id} references unknown goal_id {r.goal_id}")
 
+    _validate_turnover_references(payload, account_ids, category_ids, profile_ids)
+
+
+def _validate_turnover_references(
+    payload: BackupPayload, account_ids: set[int], category_ids: set[int], profile_ids: set[int]
+) -> None:
+    transaction_ids = {row.id for row in payload.transactions}
+    ts = payload.turnover_settings
+    if ts is not None:
+        if ts.business_account_id is not None and ts.business_account_id not in account_ids:
+            raise HTTPException(400, f"Turnover settings reference unknown account_id {ts.business_account_id}")
+        if ts.profit_profile_id is not None and ts.profit_profile_id not in profile_ids:
+            raise HTTPException(400, f"Turnover settings reference unknown profile_id {ts.profit_profile_id}")
+        for cat_id in (ts.purchase_category_id, ts.sale_category_id, ts.sale_costs_category_id, ts.refund_category_id):
+            if cat_id is not None and cat_id not in category_ids:
+                raise HTTPException(400, f"Turnover settings reference unknown category_id {cat_id}")
+    product_ids = {row.id for row in payload.turnover_products}
+    purchase_ids = {row.id for row in payload.turnover_purchases}
+    for p in payload.turnover_purchases:
+        if p.product_id not in product_ids:
+            raise HTTPException(400, f"Turnover purchase {p.id} references unknown product_id {p.product_id}")
+        for txn_id in (p.payment_transaction_id, p.refund_transaction_id):
+            if txn_id is not None and txn_id not in transaction_ids:
+                raise HTTPException(400, f"Turnover purchase {p.id} references unknown transaction_id {txn_id}")
+    for s in payload.turnover_sales:
+        if s.purchase_id not in purchase_ids:
+            raise HTTPException(400, f"Turnover sale {s.id} references unknown purchase_id {s.purchase_id}")
+        for txn_id in (s.income_transaction_id, s.costs_transaction_id):
+            if txn_id is not None and txn_id not in transaction_ids:
+                raise HTTPException(400, f"Turnover sale {s.id} references unknown transaction_id {txn_id}")
+
 
 async def _reset_sequence(session: AsyncSession, table: str) -> None:
     """Bulk-inserting rows with explicit ids doesn't advance the table's
@@ -294,6 +342,12 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         # parent (Transaction, Goal) cascades them automatically via each
         # child's ON DELETE CASCADE, so no separate statement is needed or
         # even possible to scope directly by user_id for those two.
+        # «Оборот» first: purchases point at transactions and products
+        # (products are ON DELETE RESTRICT); deleting a purchase cascades
+        # its sales.
+        await session.execute(delete(TurnoverPurchase).where(TurnoverPurchase.user_id == user_id))
+        await session.execute(delete(TurnoverProduct).where(TurnoverProduct.user_id == user_id))
+        await session.execute(delete(TurnoverSettings).where(TurnoverSettings.user_id == user_id))
         await session.execute(delete(AssetValuation).where(AssetValuation.user_id == user_id))
         await session.execute(delete(CryptoTransaction).where(CryptoTransaction.user_id == user_id))
         await session.execute(delete(CryptoHolding).where(CryptoHolding.user_id == user_id))
@@ -379,6 +433,17 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         session.add_all(AllocationRule(**row.model_dump()) for row in payload.allocation_rules)
         await session.flush()
 
+        # «Оборот» after transactions, accounts, categories and allocation
+        # profiles exist — its rows reference all four.
+        if payload.turnover_settings is not None:
+            session.add(TurnoverSettings(**payload.turnover_settings.model_dump(), user_id=user_id))
+        session.add_all(TurnoverProduct(**row.model_dump(), user_id=user_id) for row in payload.turnover_products)
+        await session.flush()
+        session.add_all(TurnoverPurchase(**row.model_dump(), user_id=user_id) for row in payload.turnover_purchases)
+        await session.flush()
+        session.add_all(TurnoverSale(**row.model_dump(), user_id=user_id) for row in payload.turnover_sales)
+        await session.flush()
+
         for row in payload.transactions:
             if row.tag_ids:
                 transactions_by_id[row.id].tags = [tags_by_id[tag_id] for tag_id in row.tag_ids]
@@ -400,6 +465,10 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         await _reset_sequence(session, "recurring_transactions")
         await _reset_sequence(session, "allocation_profiles")
         await _reset_sequence(session, "allocation_rules")
+        await _reset_sequence(session, "turnover_settings")
+        await _reset_sequence(session, "turnover_products")
+        await _reset_sequence(session, "turnover_purchases")
+        await _reset_sequence(session, "turnover_sales")
 
         # app_settings is a per-user row, looked up (or created if this is
         # the user's very first restore) via get_or_create_app_settings and

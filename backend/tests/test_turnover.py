@@ -333,3 +333,38 @@ async def test_turnover_transaction_delete_is_409(client):
 async def test_transaction_read_exposes_turnover_source(client):
     txn = await _paid_purchase_txn(client)
     assert txn["turnover_source"] == "purchase"
+
+
+# --- Backup -------------------------------------------------------------------
+
+
+async def test_backup_roundtrip_keeps_turnover_and_links(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    sale = (await _sale(client, purchase["id"])).json()
+
+    payload = (await client.get("/backup/export")).json()
+    assert len(payload["turnover_purchases"]) == 1
+    resp = await client.post("/backup/import", json=payload)
+    assert resp.status_code == 200, resp.text
+
+    purchases = (await client.get("/turnover/purchases")).json()
+    assert purchases[0]["payment_transaction_id"] == purchase["payment_transaction_id"]
+    assert purchases[0]["status"] == "sold"
+    sales = (await client.get("/turnover/sales")).json()
+    assert sales[0]["income_transaction_id"] == sale["income_transaction_id"]
+    sources = sorted(t["turnover_source"] for t in await _turnover_transactions(client))
+    assert sources == ["purchase", "sale", "sale_costs"]
+    settings = (await client.get("/turnover/settings")).json()
+    assert settings["business_account_id"] is not None
+    # Sequences moved past restored ids: a new product still saves.
+    assert (await client.post("/turnover/products", json={"name": "Next", "code_prefix": "NXT"})).status_code == 201
+
+
+async def test_old_backup_without_turnover_restores(client):
+    payload = (await client.get("/backup/export")).json()
+    for key in ("turnover_settings", "turnover_products", "turnover_purchases", "turnover_sales"):
+        payload.pop(key, None)
+    resp = await client.post("/backup/import", json=payload)
+    assert resp.status_code == 200, resp.text
