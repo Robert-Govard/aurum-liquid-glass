@@ -66,3 +66,13 @@ class RiskLevel(str, enum.Enum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+
+
+class AllocationKind(str, enum.Enum):
+    """How an allocation profile splits an incoming amount across envelope
+    accounts (see services/allocation_service.py): PLAN_FILL tops each
+    account up to its monthly plan in priority order, PERCENT gives each
+    account a fixed share of the amount."""
+
+    PLAN_FILL = "plan_fill"
+    PERCENT = "percent"

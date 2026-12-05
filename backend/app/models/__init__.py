@@ -1,4 +1,5 @@
 from app.models.account import Account
+from app.models.allocation import AllocationProfile, AllocationRule
 from app.models.asset import Asset, AssetValuation
 from app.models.budget import Budget
 from app.models.category import Category
@@ -13,6 +14,8 @@ from app.models.user import User
 
 __all__ = [
     "Account",
+    "AllocationProfile",
+    "AllocationRule",
     "AppSettings",
     "Asset",
     "AssetValuation",
