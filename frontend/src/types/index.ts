@@ -19,11 +19,15 @@ export interface Account {
 // a silent `undefined` at runtime.
 export interface AccountWithBalance extends Account {
   balance: string;
+  // Whether the balance counts toward the Accounts page's total (also an
+  // Accounts-endpoint-only field, like `balance`).
+  include_in_total: boolean;
 }
 
 export interface AccountInput {
   name: string;
   type: AccountType;
+  include_in_total?: boolean;
 }
 
 export interface AdminUser {

@@ -27,6 +27,8 @@ class AccountBackup(BaseModel):
     currency: str
     color: str | None
     is_archived: bool
+    # Defaulted so backups exported before this field existed still restore.
+    include_in_total: bool = True
 
 
 class CategoryBackup(BaseModel):

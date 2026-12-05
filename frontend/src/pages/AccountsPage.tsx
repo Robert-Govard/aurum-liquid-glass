@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { AccountList } from "@/components/accounts/AccountList";
 import { AccountFormModal } from "@/components/accounts/AccountFormModal";
+import { StatCard } from "@/components/dashboard/StatCard";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Switch } from "@/components/ui/Switch";
 import { useAccounts, useDeleteAccount, useUpdateAccount } from "@/hooks/useAccounts";
+import { formatCurrencyExact } from "@/lib/format";
 import { useTranslation } from "@/lib/i18n";
-import type { Account, AccountWithBalance } from "@/types";
+import type { AccountWithBalance } from "@/types";
 
 export function AccountsPage() {
   const { t } = useTranslation();
@@ -17,14 +19,26 @@ export function AccountsPage() {
   const deleteAccount = useDeleteAccount();
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [editingAccount, setEditingAccount] = useState<AccountWithBalance | null>(null);
+
+  // "Total on accounts": active accounts only, minus the ones the user
+  // switched off via "Count toward the total" — archived accounts never
+  // count, even while "Show archived" is on.
+  const total = useMemo(() => {
+    const active = (accounts ?? []).filter((account) => !account.is_archived);
+    const included = active.filter((account) => account.include_in_total);
+    return {
+      sum: included.reduce((acc, account) => acc + Number(account.balance), 0),
+      excludedNames: active.filter((account) => !account.include_in_total).map((account) => account.name),
+    };
+  }, [accounts]);
 
   function openCreateModal() {
     setEditingAccount(null);
     setModalOpen(true);
   }
 
-  function openEditModal(account: Account) {
+  function openEditModal(account: AccountWithBalance) {
     setEditingAccount(account);
     setModalOpen(true);
   }
@@ -41,6 +55,19 @@ export function AccountsPage() {
 
   return (
     <div className="space-y-5">
+      {!isLoading && (accounts?.length ?? 0) > 0 && (
+        <StatCard
+          label={t("account.total.label")}
+          value={formatCurrencyExact(total.sum)}
+          caption={
+            total.excludedNames.length > 0
+              ? t("account.total.excluded", { names: total.excludedNames.join(", ") })
+              : t("account.total.allIncluded")
+          }
+          tone={total.sum < 0 ? "danger" : "default"}
+        />
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>{t("nav.accounts")}</CardTitle>

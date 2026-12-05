@@ -13,7 +13,7 @@ class AccountBase(BaseModel):
 
 
 class AccountCreate(AccountBase):
-    pass
+    include_in_total: bool = True
 
 
 class AccountUpdate(BaseModel):
@@ -22,6 +22,7 @@ class AccountUpdate(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     is_archived: bool | None = None
+    include_in_total: bool | None = None
 
 
 class AccountRead(AccountBase):
@@ -42,3 +43,6 @@ class AccountWithBalance(AccountRead):
     Cash. Used only by /api/accounts' own endpoints, never nested."""
 
     balance: Decimal
+    # Accounts-page-only too: whether the balance counts toward the page's
+    # total (kept off AccountRead so nested reads stay as lean as before).
+    include_in_total: bool

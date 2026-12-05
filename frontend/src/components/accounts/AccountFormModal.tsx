@@ -4,19 +4,20 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { Switch } from "@/components/ui/Switch";
 import { useCreateAccount, useUpdateAccount } from "@/hooks/useAccounts";
 import { useTranslation, type TranslationKey } from "@/lib/i18n";
-import type { Account, AccountType } from "@/types";
+import type { AccountType, AccountWithBalance } from "@/types";
 
 interface AccountFormModalProps {
   open: boolean;
   onClose: () => void;
-  account?: Account | null;
+  account?: AccountWithBalance | null;
 }
 
 const ACCOUNT_TYPES: AccountType[] = ["checking", "savings", "credit_card", "cash", "investment", "other"];
 
-const EMPTY_FORM = { name: "", type: "checking" as AccountType };
+const EMPTY_FORM = { name: "", type: "checking" as AccountType, include_in_total: true };
 
 export function AccountFormModal({ open, onClose, account }: AccountFormModalProps) {
   const { t } = useTranslation();
@@ -28,7 +29,11 @@ export function AccountFormModal({ open, onClose, account }: AccountFormModalPro
 
   useEffect(() => {
     if (!open) return;
-    setForm(account ? { name: account.name, type: account.type } : EMPTY_FORM);
+    setForm(
+      account
+        ? { name: account.name, type: account.type, include_in_total: account.include_in_total }
+        : EMPTY_FORM
+    );
     setError(null);
   }, [open, account]);
 
@@ -77,6 +82,15 @@ export function AccountFormModal({ open, onClose, account }: AccountFormModalPro
               </option>
             ))}
           </Select>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium text-text-secondary">{t("account.form.includeInTotal")}</span>
+          <Switch
+            checked={form.include_in_total}
+            onChange={(checked) => setForm((prev) => ({ ...prev, include_in_total: checked }))}
+            aria-label={t("account.form.includeInTotal")}
+          />
         </div>
 
         {error && <p className="text-sm text-danger">{error}</p>}

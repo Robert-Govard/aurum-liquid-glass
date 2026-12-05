@@ -17,6 +17,19 @@ export function formatCurrency(amount: number | string, currency: string = getCu
   }).format(value);
 }
 
+/** Same as formatCurrency, but always with kopecks/cents — for a total the
+ * user checks against a bank app to the kopeck (e.g. the Accounts page's
+ * "total on accounts"), where rounding to whole units would hide a mismatch. */
+export function formatCurrencyExact(amount: number | string, currency: string = getCurrency()): string {
+  const value = typeof amount === "string" ? Number(amount) : amount;
+  return new Intl.NumberFormat(getIntlLocale(), {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
 /** Same currency formatting as formatCurrency, but scales decimal precision
  * down to the value's own magnitude instead of always rounding to whole
  * units — a low-cap memecoin can genuinely price at $0.000000006894, and

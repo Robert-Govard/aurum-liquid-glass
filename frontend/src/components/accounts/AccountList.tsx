@@ -1,11 +1,11 @@
 import { Archive, ArchiveRestore, Banknote, CreditCard, Package, Pencil, PiggyBank, TrendingUp, Trash2, Wallet, type LucideIcon } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { useTranslation, type TranslationKey } from "@/lib/i18n";
-import type { Account, AccountType, AccountWithBalance } from "@/types";
+import type { AccountType, AccountWithBalance } from "@/types";
 
 interface AccountListProps {
   items: AccountWithBalance[];
-  onEdit: (account: Account) => void;
+  onEdit: (account: AccountWithBalance) => void;
   onToggleArchived: (account: AccountWithBalance) => void;
   onDelete: (account: AccountWithBalance) => void;
 }
@@ -43,6 +43,11 @@ export function AccountList({ items, onEdit, onToggleArchived, onDelete }: Accou
                 {account.is_archived && (
                   <span className="shrink-0 rounded bg-surface-2 px-1 py-0.5 text-[10px] leading-none text-text-muted">
                     {t("account.archivedBadge")}
+                  </span>
+                )}
+                {!account.include_in_total && (
+                  <span className="shrink-0 rounded bg-surface-2 px-1 py-0.5 text-[10px] leading-none text-text-muted">
+                    {t("account.excludedBadge")}
                   </span>
                 )}
               </span>

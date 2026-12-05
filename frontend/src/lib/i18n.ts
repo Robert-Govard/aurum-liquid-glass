@@ -484,6 +484,11 @@ const ru = {
   "account.form.namePlaceholder": "Основной счёт, накопления, наличные…",
   "account.form.typeLabel": "Тип",
   "account.form.saveError": "Не удалось сохранить счёт. Проверьте данные и попробуйте снова.",
+  "account.form.includeInTotal": "Учитывать в общей сумме",
+  "account.total.label": "Всего на счетах",
+  "account.total.allIncluded": "Все активные счета",
+  "account.total.excluded": "Без учёта: {{names}}",
+  "account.excludedBadge": "не в сумме",
 
   "category.expenseSectionTitle": "Категории расходов",
   "category.incomeSectionTitle": "Категории доходов",
@@ -1074,6 +1079,11 @@ const en: Record<keyof typeof ru, string> = {
   "account.form.namePlaceholder": "Main account, savings, cash…",
   "account.form.typeLabel": "Type",
   "account.form.saveError": "Failed to save the account. Check the data and try again.",
+  "account.form.includeInTotal": "Count toward the total",
+  "account.total.label": "Total on accounts",
+  "account.total.allIncluded": "All active accounts",
+  "account.total.excluded": "Not counted: {{names}}",
+  "account.excludedBadge": "not in total",
 
   "category.expenseSectionTitle": "Expense categories",
   "category.incomeSectionTitle": "Income categories",

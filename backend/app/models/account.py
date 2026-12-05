@@ -1,5 +1,6 @@
 """An account is any place money lives: bank account, card, cash, wallet."""
 from sqlalchemy import Boolean, Enum, ForeignKey, String
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -21,6 +22,12 @@ class Account(Base, TimestampMixin):
     # Hex color used for account-scoped UI accents (e.g. transaction list avatars).
     color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Whether this account's balance counts toward the "total on accounts"
+    # figure at the top of the Accounts page — lets a user keep e.g. a
+    # secondary bank's account visible without mixing it into that total.
+    include_in_total: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sa_true()
+    )
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
 
     transactions: Mapped[list["Transaction"]] = relationship(

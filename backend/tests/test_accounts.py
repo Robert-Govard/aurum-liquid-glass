@@ -103,3 +103,24 @@ async def test_free_user_can_resave_an_already_unarchived_account(client):
 
     resave_resp = await client.patch(f"/accounts/{account_id}", json={"is_archived": False})
     assert resave_resp.status_code == 200
+
+
+async def test_account_is_included_in_total_by_default_and_can_be_excluded(client):
+    created = (await client.post("/accounts", json={"name": "Second bank", "type": "checking", "currency": "USD"})).json()
+    assert created["include_in_total"] is True
+
+    patched = await client.patch(f"/accounts/{created['id']}", json={"include_in_total": False})
+    assert patched.status_code == 200
+    assert patched.json()["include_in_total"] is False
+
+    listed = (await client.get("/accounts")).json()
+    assert [a["include_in_total"] for a in listed] == [False]
+
+
+async def test_account_can_be_created_excluded_from_total(client):
+    created = (
+        await client.post(
+            "/accounts", json={"name": "Side wallet", "type": "cash", "currency": "USD", "include_in_total": False}
+        )
+    ).json()
+    assert created["include_in_total"] is False
