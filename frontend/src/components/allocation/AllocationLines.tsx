@@ -13,6 +13,7 @@ export interface AllocationLineView {
   percent: string | null;
   already: string | null;
   isRemainder: boolean;
+  account_archived: boolean;
 }
 
 interface AllocationLinesProps {
@@ -47,7 +48,9 @@ export function AllocationLines({ kind, lines, values, onChange }: AllocationLin
                   {line.account_name}
                 </span>
                 <span className="shrink-0 text-xs tabular-nums text-text-muted">
-                  {line.isRemainder
+                  {line.account_archived
+                    ? t("allocation.archived")
+                    : line.isRemainder
                     ? t("allocation.remainderLine")
                     : showPlan
                       ? `${formatCurrency(already)} / ${formatCurrency(planned)}`
@@ -77,6 +80,7 @@ export function AllocationLines({ kind, lines, values, onChange }: AllocationLin
                 aria-label={t("allocation.amountFor", { name: line.account_name })}
                 className="text-right tabular-nums"
                 value={value}
+                disabled={line.account_archived}
                 onChange={(event) => onChange(line.account_id, event.target.value)}
               />
             </div>

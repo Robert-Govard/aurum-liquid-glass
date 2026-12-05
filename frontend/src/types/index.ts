@@ -621,6 +621,8 @@ export interface AllocationPreviewLine {
   /** Net transfers into the account this month (in minus out). */
   already: string;
   suggested: string;
+  /** Archived after the profile was saved — gets nothing until the rule is changed. */
+  account_archived: boolean;
 }
 
 export interface AllocationPreview {

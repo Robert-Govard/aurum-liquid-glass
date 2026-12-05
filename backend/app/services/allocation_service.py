@@ -213,7 +213,10 @@ async def preview_allocation(
     left = payload.amount
     suggested: list[Decimal] = []
     for rule in profile.rules:
-        if profile.kind == AllocationKind.PLAN_FILL:
+        if rule.account.is_archived:
+            # Archived after the profile was saved — apply would 404 on it.
+            give = Decimal("0")
+        elif profile.kind == AllocationKind.PLAN_FILL:
             need = max(Decimal("0"), (rule.amount or Decimal("0")) - already[rule.account_id])
             give = min(need, left)
         else:
@@ -226,10 +229,14 @@ async def preview_allocation(
     remainder_account: Account | None = None
     if profile.remainder_account_id is not None:
         remainder_account = await session.get(Account, profile.remainder_account_id)
+        if remainder_account is not None and remainder_account.is_archived:
+            # An archived remainder account is treated as "none configured".
+            remainder_account = None
+    if remainder_account is not None:
         unallocated = Decimal("0")
         rule_accounts = [rule.account_id for rule in profile.rules]
-        if profile.remainder_account_id in rule_accounts:
-            suggested[rule_accounts.index(profile.remainder_account_id)] += left
+        if remainder_account.id in rule_accounts:
+            suggested[rule_accounts.index(remainder_account.id)] += left
         else:
             remainder = left
 
@@ -246,10 +253,11 @@ async def preview_allocation(
                 percent=rule.percent if profile.kind == AllocationKind.PERCENT else None,
                 already=already[rule.account_id],
                 suggested=give,
+                account_archived=rule.account.is_archived,
             )
             for rule, give in zip(profile.rules, suggested)
         ],
-        remainder_account_id=profile.remainder_account_id,
+        remainder_account_id=remainder_account.id if remainder_account is not None else None,
         remainder_account_name=remainder_account.name if remainder_account is not None else None,
         remainder=remainder,
         unallocated=unallocated,

@@ -22,6 +22,13 @@ function todayIso(): string {
   return local.toISOString().slice(0, 10);
 }
 
+/** Money as the API stores it: two decimals. Extra digits typed by the user
+ * would otherwise be rejected (422) by the server's precision check. */
+function toMoney(value: string): string {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? (Math.round(numeric * 100) / 100).toFixed(2) : value;
+}
+
 function useDebounced<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -60,7 +67,7 @@ export function AllocationPage() {
   }, [activeAccounts, sourceId]);
 
   const debouncedAmount = useDebounced(amount.trim(), DEBOUNCE_MS);
-  const { data: preview, isFetching } = useAllocationPreview(profileId, debouncedAmount);
+  const { data: preview, isFetching, isPlaceholderData } = useAllocationPreview(profileId, toMoney(debouncedAmount));
   const hasAmount = Number(debouncedAmount) > 0;
   const profile = profiles?.find((item) => item.id === profileId) ?? null;
 
@@ -76,6 +83,7 @@ export function AllocationPage() {
         percent: null,
         already: null,
         isRemainder: true,
+        account_archived: false,
       });
     }
     return rows;
@@ -98,7 +106,25 @@ export function AllocationPage() {
   const sourceInLines = lines.some(
     (line) => String(line.account_id) === sourceId && (Number(values[line.account_id]) || 0) > 0
   );
-  const canApply = hasAmount && allocated > 0 && left >= 0 && Boolean(sourceId) && !sourceInLines && !apply.isPending;
+  // The preview on screen must match exactly what's typed and selected right
+  // now: a placeholder (previous) preview, an in-flight refetch, a pending
+  // debounce or another profile's data would post a stale split.
+  const previewIsCurrent =
+    Boolean(preview) &&
+    !isFetching &&
+    !isPlaceholderData &&
+    amount.trim() === debouncedAmount &&
+    preview?.profile_id === profileId;
+  const allNonNegative = lines.every((line) => (Number(values[line.account_id]) || 0) >= 0);
+  const canApply =
+    previewIsCurrent &&
+    hasAmount &&
+    allocated > 0 &&
+    left >= 0 &&
+    allNonNegative &&
+    Boolean(sourceId) &&
+    !sourceInLines &&
+    !apply.isPending;
 
   async function handleApply() {
     setMessage(null);
@@ -107,11 +133,13 @@ export function AllocationPage() {
         source_account_id: Number(sourceId),
         date: todayIso(),
         note: t("allocation.note"),
-        lines: lines.map((line) => ({
+        lines: lines
+          .filter((line) => !line.account_archived)
+          .map((line) => ({
           account_id: line.account_id,
-          amount: String(Number(values[line.account_id]) || 0),
-          goal_id: line.goal_id,
-        })),
+            amount: toMoney(values[line.account_id] || "0"),
+            goal_id: line.goal_id,
+          })),
       });
       setAmount("");
       setMessage({
@@ -236,6 +264,9 @@ export function AllocationPage() {
                     </div>
                     {left < 0 && <p className="text-xs text-danger">{t("allocation.overAllocated")}</p>}
                     {sourceInLines && <p className="text-xs text-danger">{t("allocation.sourceInLines")}</p>}
+                    {lines.some((line) => line.account_archived) && (
+                      <p className="text-xs text-text-muted">{t("allocation.archivedHint")}</p>
+                    )}
                   </div>
                 </div>
               )}

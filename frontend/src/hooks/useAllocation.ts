@@ -15,7 +15,9 @@ export function useAllocationProfiles() {
   return useQuery({ queryKey: PROFILES_KEY, queryFn: fetchAllocationProfiles });
 }
 
-/** `amount` is the raw input text; the query only runs for a positive number. */
+/** `amount` is the raw input text; the query only runs for a positive number.
+ * While a new preview loads the previous one stays visible
+ * (`isPlaceholderData`) — callers must not act on it then. */
 export function useAllocationPreview(profileId: number | null, amount: string) {
   const numeric = Number(amount);
   return useQuery({

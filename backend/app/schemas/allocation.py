@@ -12,9 +12,10 @@ class AllocationRuleInput(BaseModel):
     account_id: int
     goal_id: int | None = None
     # Which of amount/percent is required depends on the profile's kind —
-    # checked in the service, where the kind is known.
-    amount: Decimal | None = None
-    percent: Decimal | None = None
+    # checked in the service, where the kind is known. Precision matches the
+    # columns (Numeric 14,2 / 5,2), so what's validated is what gets stored.
+    amount: Decimal | None = Field(default=None, max_digits=14, decimal_places=2)
+    percent: Decimal | None = Field(default=None, max_digits=5, decimal_places=2)
 
 
 class AllocationProfileInput(BaseModel):
@@ -49,7 +50,7 @@ class AllocationProfileRead(BaseModel):
 
 class AllocationPreviewRequest(BaseModel):
     profile_id: int
-    amount: Decimal = Field(gt=0)
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     # Month whose transfers count as "already allocated" for PLAN_FILL —
     # defaults to the current month.
     year: int | None = Field(default=None, ge=2000, le=2100)
@@ -66,6 +67,10 @@ class AllocationPreviewLine(BaseModel):
     # Net transfers into the account during the month (in minus out).
     already: Decimal
     suggested: Decimal
+    # The account was archived after the profile was saved: it gets nothing
+    # (its share flows on to the next rules / the remainder) until the rule
+    # is changed.
+    account_archived: bool
 
 
 class AllocationPreviewResponse(BaseModel):
@@ -84,7 +89,9 @@ class AllocationPreviewResponse(BaseModel):
 
 class AllocationApplyLine(BaseModel):
     account_id: int
-    amount: Decimal = Field(ge=0)
+    # Same precision as Transaction.amount: a sub-cent value would otherwise
+    # be stored as a 0.00 transfer.
+    amount: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     goal_id: int | None = None
 
 

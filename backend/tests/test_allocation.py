@@ -454,3 +454,79 @@ async def test_apply_all_zero_lines_rejected(client: AsyncClient):
     )
 
     assert resp.status_code == 400
+
+
+# --- Review fixes ----------------------------------------------------------
+
+
+async def test_apply_rejects_sub_cent_amount(client: AsyncClient):
+    """A 0.001 line used to be stored as a 0.00 transfer, which then broke
+    GET /transactions (its schema requires amount > 0)."""
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+
+    resp = await client.post(
+        "/allocation/apply",
+        json={"source_account_id": source, "date": "2026-03-05", "lines": [{"account_id": a, "amount": "0.001"}]},
+    )
+
+    assert resp.status_code == 422
+    assert (await client.get("/transactions")).status_code == 200
+
+
+async def test_preview_and_rules_reject_excess_precision(client: AsyncClient):
+    a = await _account(client, "A")
+    bad_percent = await client.post(
+        "/allocation/profiles", json=_percent_profile([{"account_id": a, "percent": "50.005"}])
+    )
+    bad_plan = await client.post("/allocation/profiles", json=_plan_profile([{"account_id": a, "amount": "1.001"}]))
+    profile = (
+        await client.post("/allocation/profiles", json=_plan_profile([{"account_id": a, "amount": "100"}]))
+    ).json()
+    bad_amount = await client.post("/allocation/preview", json={"profile_id": profile["id"], "amount": "100.004"})
+
+    assert bad_percent.status_code == 422
+    assert bad_plan.status_code == 422
+    assert bad_amount.status_code == 422
+
+
+async def test_preview_skips_archived_rule_account(client: AsyncClient):
+    a = await _account(client, "A")
+    b = await _account(client, "B")
+    spare = await _account(client, "Spare")
+    profile = (
+        await client.post(
+            "/allocation/profiles",
+            json=_plan_profile(
+                [{"account_id": a, "amount": "100"}, {"account_id": b, "amount": "100"}], remainder_account_id=spare
+            ),
+        )
+    ).json()
+    assert (await client.patch(f"/accounts/{a}", json={"is_archived": True})).status_code == 200
+
+    result = await _preview(client, profile["id"], "150")
+
+    line_a, line_b = result["lines"]
+    assert line_a["account_archived"] is True
+    assert money(line_a["suggested"]) == money(0)
+    assert line_b["account_archived"] is False
+    assert money(line_b["suggested"]) == money(100)
+    assert money(result["remainder"]) == money(50)
+
+
+async def test_preview_ignores_archived_remainder_account(client: AsyncClient):
+    a = await _account(client, "A")
+    spare = await _account(client, "Spare")
+    profile = (
+        await client.post(
+            "/allocation/profiles",
+            json=_plan_profile([{"account_id": a, "amount": "100"}], remainder_account_id=spare),
+        )
+    ).json()
+    assert (await client.patch(f"/accounts/{spare}", json={"is_archived": True})).status_code == 200
+
+    result = await _preview(client, profile["id"], "130")
+
+    assert result["remainder_account_id"] is None
+    assert money(result["remainder"]) == money(0)
+    assert money(result["unallocated"]) == money(30)

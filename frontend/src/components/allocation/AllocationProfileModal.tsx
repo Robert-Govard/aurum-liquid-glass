@@ -49,7 +49,9 @@ function toForm(profile: AllocationProfile): FormState {
 
 export function AllocationProfileModal({ open, onClose, profile, onSaved }: AllocationProfileModalProps) {
   const { t } = useTranslation();
-  const { data: accounts } = useAccounts();
+  // Archived accounts are needed too: a rule saved before its account was
+  // archived must still show that account (labelled) so it can be replaced.
+  const { data: accounts } = useAccounts(true);
   const { data: goals } = useGoals();
   const save = useSaveAllocationProfile();
   const remove = useDeleteAllocationProfile();
@@ -63,7 +65,15 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
     setError(null);
   }, [open, profile]);
 
-  const activeAccounts = (accounts ?? []).filter((account) => !account.is_archived);
+  const allAccounts = accounts ?? [];
+  const activeAccounts = allAccounts.filter((account) => !account.is_archived);
+  /** Active accounts plus the currently selected one, even if archived. */
+  function optionsWith(selectedId: string) {
+    return allAccounts.filter((account) => !account.is_archived || String(account.id) === selectedId);
+  }
+  function accountLabel(account: { name: string; is_archived: boolean }) {
+    return account.is_archived ? `${account.name} (${t("allocation.archived")})` : account.name;
+  }
   const usedAccountIds = new Set(form.rules.map((rule) => rule.account_id));
   const percentTotal = form.rules.reduce((sum, rule) => sum + (Number(rule.value) || 0), 0);
 
@@ -165,11 +175,11 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
                     value={rule.account_id}
                     onChange={(event) => updateRule(index, { account_id: event.target.value })}
                   >
-                    {activeAccounts
+                    {optionsWith(rule.account_id)
                       .filter((account) => account.id === Number(rule.account_id) || !usedAccountIds.has(String(account.id)))
                       .map((account) => (
                         <option key={account.id} value={account.id}>
-                          {account.name}
+                          {accountLabel(account)}
                         </option>
                       ))}
                   </Select>
@@ -256,9 +266,9 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
             onChange={(event) => setForm((prev) => ({ ...prev, remainder_account_id: event.target.value }))}
           >
             <option value="">{t("allocation.form.noRemainder")}</option>
-            {activeAccounts.map((account) => (
+            {optionsWith(form.remainder_account_id).map((account) => (
               <option key={account.id} value={account.id}>
-                {account.name}
+                {accountLabel(account)}
               </option>
             ))}
           </Select>
