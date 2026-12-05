@@ -24,6 +24,7 @@ from app.api.routes import (
     settings as settings_routes,
     tags,
     transactions,
+    turnover,
 )
 from app.core.config import APP_VERSION, get_settings
 
@@ -105,6 +106,7 @@ app.include_router(recurring.router, prefix="/api")
 app.include_router(cash_flow.router, prefix="/api")
 app.include_router(tags.router, prefix="/api")
 app.include_router(crypto.router, prefix="/api")
+app.include_router(turnover.router, prefix="/api")
 
 
 @app.get("/api/health")

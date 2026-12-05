@@ -76,3 +76,27 @@ class AllocationKind(str, enum.Enum):
 
     PLAN_FILL = "plan_fill"
     PERCENT = "percent"
+
+
+class PurchaseStatus(str, enum.Enum):
+    """Where one purchased unit is in «Оборот» (see models/turnover.py).
+    The order follows the unit's normal path; LOST and RETURNED (sent back
+    to the seller) are the two ways it leaves stock without being sold."""
+
+    ORDERED = "ordered"
+    PAID = "paid"
+    IN_TRANSIT = "in_transit"
+    RECEIVED = "received"
+    CHECKING = "checking"
+    IN_STOCK = "in_stock"
+    LISTED = "listed"
+    SOLD = "sold"
+    LOST = "lost"
+    RETURNED = "returned"
+
+
+class SaleStatus(str, enum.Enum):
+    """A sale either went through or the buyer returned the item."""
+
+    COMPLETED = "completed"
+    RETURNED = "returned"

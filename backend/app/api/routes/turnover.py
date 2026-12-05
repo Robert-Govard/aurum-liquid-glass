@@ -1,0 +1,70 @@
+"""«Оборот» — resale bookkeeping (see services/turnover_service.py)."""
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, get_session
+from app.models.user import User
+from app.schemas.turnover import (
+    ProductInput,
+    ProductRead,
+    ProductUpdate,
+    TurnoverSettingsRead,
+    TurnoverSettingsUpdate,
+)
+from app.services import turnover_service as service
+
+router = APIRouter(prefix="/turnover", tags=["turnover"])
+
+
+@router.get("/settings", response_model=TurnoverSettingsRead)
+async def read_settings(
+    session: AsyncSession = Depends(get_session), current_user: User = Depends(get_current_user)
+):
+    return await service.get_settings(session, current_user.id)
+
+
+@router.put("/settings", response_model=TurnoverSettingsRead)
+async def update_settings_route(
+    payload: TurnoverSettingsUpdate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    return await service.update_settings(session, payload, current_user.id)
+
+
+@router.get("/products", response_model=list[ProductRead])
+async def read_products(
+    session: AsyncSession = Depends(get_session), current_user: User = Depends(get_current_user)
+) -> list[ProductRead]:
+    products = await service.list_products(session, current_user.id)
+    return [await service.product_to_read(session, p) for p in products]
+
+
+@router.post("/products", response_model=ProductRead, status_code=201)
+async def create_product_route(
+    payload: ProductInput,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> ProductRead:
+    product = await service.create_product(session, payload, current_user.id)
+    return await service.product_to_read(session, product)
+
+
+@router.patch("/products/{product_id}", response_model=ProductRead)
+async def update_product_route(
+    product_id: int,
+    payload: ProductUpdate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> ProductRead:
+    product = await service.update_product(session, product_id, payload, current_user.id)
+    return await service.product_to_read(session, product)
+
+
+@router.delete("/products/{product_id}", status_code=204)
+async def delete_product_route(
+    product_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await service.delete_product(session, product_id, current_user.id)

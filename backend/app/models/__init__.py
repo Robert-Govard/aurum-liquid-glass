@@ -10,6 +10,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.settings import AppSettings
 from app.models.tag import Tag
 from app.models.transaction import Transaction, TransactionSplit
+from app.models.turnover import TurnoverProduct, TurnoverPurchase, TurnoverSale, TurnoverSettings
 from app.models.user import User
 
 __all__ = [
@@ -32,5 +33,9 @@ __all__ = [
     "Tag",
     "Transaction",
     "TransactionSplit",
+    "TurnoverProduct",
+    "TurnoverPurchase",
+    "TurnoverSale",
+    "TurnoverSettings",
     "User",
 ]

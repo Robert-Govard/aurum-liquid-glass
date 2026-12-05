@@ -30,6 +30,10 @@ class Transaction(Base, TimestampMixin):
     merchant: Mapped[str | None] = mapped_column(String(150), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     date: Mapped[date_] = mapped_column(Date, nullable=False)
+    # Set when «Оборот» created this row (purchase / refund / sale /
+    # sale_costs): its amount, date and account are then owned by the
+    # purchase or sale and can't be edited or deleted through /transactions.
+    turnover_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
 
     account: Mapped["Account"] = relationship(back_populates="transactions", foreign_keys=[account_id])
