@@ -1,5 +1,7 @@
 """«Оборот» — resale bookkeeping (see services/turnover_service.py)."""
-from fastapi import APIRouter, Depends
+from datetime import date as date_
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
@@ -14,10 +16,14 @@ from app.schemas.turnover import (
     SaleInput,
     SaleRead,
     SaleUpdate,
+    ForecastScenario,
+    TurnoverMonthRow,
+    TurnoverOverview,
     TurnoverSettingsRead,
     TurnoverSettingsUpdate,
 )
 from app.services import turnover_service as service
+from app.services import turnover_stats_service as stats
 
 router = APIRouter(prefix="/turnover", tags=["turnover"])
 
@@ -42,8 +48,7 @@ async def update_settings_route(
 async def read_products(
     session: AsyncSession = Depends(get_session), current_user: User = Depends(get_current_user)
 ) -> list[ProductRead]:
-    products = await service.list_products(session, current_user.id)
-    return [await service.product_to_read(session, p) for p in products]
+    return await stats.products_with_stats(session, current_user.id, date_.today())
 
 
 @router.post("/products", response_model=ProductRead, status_code=201)
@@ -144,3 +149,33 @@ async def delete_sale_route(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await service.delete_sale(session, sale_id, current_user.id)
+
+
+# Statistics. `as_of` defaults to today; tests pin it.
+
+
+@router.get("/overview", response_model=TurnoverOverview)
+async def read_overview(
+    as_of: date_ | None = Query(default=None),
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> TurnoverOverview:
+    return await stats.overview(session, current_user.id, as_of or date_.today())
+
+
+@router.get("/monthly", response_model=list[TurnoverMonthRow])
+async def read_monthly(
+    as_of: date_ | None = Query(default=None),
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> list[TurnoverMonthRow]:
+    return await stats.monthly(session, current_user.id, as_of or date_.today())
+
+
+@router.get("/forecast", response_model=list[ForecastScenario])
+async def read_forecast(
+    as_of: date_ | None = Query(default=None),
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> list[ForecastScenario]:
+    return await stats.forecast(session, current_user.id, as_of or date_.today())

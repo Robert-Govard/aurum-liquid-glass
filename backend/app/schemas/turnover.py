@@ -182,3 +182,65 @@ class SaleRead(BaseModel):
     margin: Decimal | None
     income_transaction_id: int | None
     costs_transaction_id: int | None
+
+
+class TurnoverMonthRow(BaseModel):
+    month: date_
+    bought_count: int
+    bought_sum: Decimal
+    delivery_sum: Decimal
+    received_count: int
+    sold_count: int
+    revenue: Decimal
+    cogs: Decimal
+    sale_costs: Decimal
+    write_offs: Decimal
+    net_profit: Decimal
+    capital_end: Decimal
+
+
+class ProfitSplitRow(BaseModel):
+    account_id: int
+    account_name: str
+    percent: Decimal
+    amount: Decimal
+
+
+class TurnoverOverview(BaseModel):
+    as_of: date_
+    capital: Decimal
+    money: Decimal
+    in_transit_value: Decimal
+    in_stock_value: Decimal
+    capital_goal: Decimal
+    goal_progress: Decimal
+    revenue: Decimal
+    gross_profit: Decimal
+    net_profit: Decimal
+    avg_profit_per_unit: Decimal | None
+    margin: Decimal | None
+    bought: int
+    sold: int
+    in_transit: int
+    in_stock: int
+    lost_count: int
+    lost_cost: Decimal
+    compensations: Decimal
+    net_loss: Decimal
+    this_month: TurnoverMonthRow
+    prev_month: TurnoverMonthRow
+    profit_split: list[ProfitSplitRow]
+    # Codes: no_business_account, lost_without_date, sold_without_sale,
+    # paid_status_without_date — the frontend turns them into text.
+    warnings: list[str]
+
+
+class ForecastScenario(BaseModel):
+    sales_per_month: int
+    reach_month: date_ | None
+    months_to_goal: int | None
+    sales_to_goal: int | None
+    profit_to_goal: Decimal | None
+    capital_12m: Decimal
+    sold_12m: int
+    shortage_months_12m: int
