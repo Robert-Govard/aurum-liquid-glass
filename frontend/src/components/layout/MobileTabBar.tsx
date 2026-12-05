@@ -47,12 +47,12 @@ export function MobileTabBar() {
               to={item.to}
               end={item.to === "/"}
               className={cn(
-                "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium",
+                "flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium",
                 active ? "text-text-primary" : "text-text-muted"
               )}
             >
               <Icon size={22} />
-              <span>{t(item.labelKey)}</span>
+              <span className="max-w-full truncate px-0.5">{t(item.tabLabelKey ?? item.labelKey)}</span>
             </NavLink>
           );
         })}

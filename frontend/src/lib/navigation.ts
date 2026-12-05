@@ -34,6 +34,9 @@ export interface NavItem {
   // <PremiumRequired /> instead of its normal content (see
   // components/premium/PremiumRequired.tsx).
   premiumOnly?: boolean;
+  // Shorter label for the mobile bottom tab bar, where each tab is ~60px
+  // wide — falls back to labelKey when absent.
+  tabLabelKey?: TranslationKey;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -47,7 +50,7 @@ export const NAV_ITEMS: NavItem[] = [
   { labelKey: "nav.cashFlow", to: "/cash-flow", icon: Activity },
   { labelKey: "nav.reports", to: "/reports", icon: PieChart },
   { labelKey: "nav.budget", to: "/budget", icon: Target },
-  { labelKey: "nav.allocation", to: "/allocate", icon: Split },
+  { labelKey: "nav.allocation", to: "/allocate", icon: Split, tabLabelKey: "nav.allocationShort" },
   { labelKey: "nav.recurring", to: "/recurring", icon: Repeat },
   { labelKey: "nav.goals", to: "/goals", icon: Flag },
   { labelKey: "nav.advice", to: "/advice", icon: Lightbulb, premiumOnly: true },
@@ -56,7 +59,7 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 /** Порядок путей для нижнего таб-бара на мобильной ширине (<lg) — первые
- * 4 пункта видны напрямую как вкладки, остальные NAV_ITEMS доступны через
+ * 5 пунктов видны напрямую как вкладки, остальные NAV_ITEMS доступны через
  * вкладку "Ещё" (см. components/layout/MobileTabBar.tsx). Порядок в этом
  * массиве — порядок вкладок слева направо, а не порядок в NAV_ITEMS. */
-export const MOBILE_TAB_PATHS: string[] = ["/", "/transactions", "/budget", "/accounts"];
+export const MOBILE_TAB_PATHS: string[] = ["/", "/transactions", "/budget", "/allocate", "/accounts"];
