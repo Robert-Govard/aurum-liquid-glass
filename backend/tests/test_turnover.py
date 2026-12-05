@@ -212,6 +212,23 @@ async def test_next_code_skips_codes_left_after_a_delete(client):
     assert products[0]["next_unit_code"] == "WID-003"
 
 
+async def test_duplicate_unit_code_race_is_409_not_500(client, monkeypatch):
+    """Two saves racing past the pre-check: the DB unique index decides."""
+    from app.services import turnover_service
+
+    async def _skip_check(*args, **kwargs):
+        return None
+
+    await _setup_business(client)
+    product = await _product(client)
+    await _purchase(client, product["id"], unit_code="WID-001")
+    monkeypatch.setattr(turnover_service, "_ensure_unit_code_free", _skip_check)
+    resp = await client.post(
+        "/turnover/purchases", json={"product_id": product["id"], "unit_code": "WID-001", "cost": "1"}
+    )
+    assert resp.status_code == 409
+
+
 async def test_unit_code_unique_per_user(client):
     product = await _product(client)
     await _purchase(client, product["id"])
@@ -294,6 +311,20 @@ async def test_editing_a_returned_sale_keeps_a_resold_unit_sold(client):
     resp = await client.patch(f"/turnover/sales/{returned['id']}", json={"notes": "buyer changed mind"})
     assert resp.status_code == 200, resp.text
     assert await _purchase_status(client, purchase["id"]) == "sold"
+
+
+async def test_status_of_a_sold_unit_cannot_be_changed_by_hand(client):
+    await _setup_business(client)
+    product = await _product(client)
+    purchase = await _purchase(client, product["id"], paid_date="2026-11-07")
+    assert (await _sale(client, purchase["id"])).status_code == 201
+
+    resp = await client.patch(f"/turnover/purchases/{purchase['id']}", json={"status": "lost"})
+    assert resp.status_code == 409
+    assert await _purchase_status(client, purchase["id"]) == "sold"
+    # Other fields of a sold purchase stay editable.
+    resp = await client.patch(f"/turnover/purchases/{purchase['id']}", json={"notes": "ok", "status": "sold"})
+    assert resp.status_code == 200, resp.text
 
 
 async def test_second_completed_sale_of_same_unit_rejected(client):

@@ -26,6 +26,8 @@ like Postman/Insomnia.
 - [Recurring Transactions](#recurring-transactions)
 - [Budgets](#budgets)
 - [Goals](#goals)
+- [Income Allocation](#income-allocation)
+- [Turnover (resale bookkeeping)](#turnover-resale-bookkeeping)
 - [Assets & Net Worth](#assets--net-worth)
 - [Crypto](#crypto)
 - [Dashboard, Cash Flow & Reports](#dashboard-cash-flow--reports)
@@ -116,6 +118,7 @@ Standard HTTP status codes:
 | `400` | Invalid request — a business rule was violated (e.g. wrong category kind, duplicate budget) |
 | `401` | Missing, invalid, or expired access token |
 | `404` | Resource not found |
+| `409` | Conflict with existing data (e.g. a duplicate unit ID, or editing a transaction owned by Turnover) |
 | `422` | Request body failed schema validation (wrong type, missing required field, out-of-range value) |
 
 Error bodies follow FastAPI's default shape:
@@ -256,6 +259,12 @@ The core resource. A transaction is `income`, `expense`, or `transfer`.
 | `POST` | `/transactions/bulk` | Create up to 5000 transactions in one all-or-nothing batch (CSV import). |
 | `PATCH` | `/transactions/{id}` | Update a transaction (partial). |
 | `DELETE` | `/transactions/{id}` | Delete a transaction. |
+
+**Turnover-owned transactions.** A transaction created by [Turnover](#turnover-resale-bookkeeping)
+carries `turnover_source` (`purchase` · `refund` · `sale` · `sale_costs`; `null` on ordinary rows).
+Its money belongs to the purchase or sale: a `PATCH` that includes `amount`, `date`, `account_id`,
+`transfer_account_id` or `type` (even with unchanged values) and any `DELETE` return `409`. Category,
+description, merchant, notes, tags and splits stay editable.
 
 ### `GET /transactions` query params
 
@@ -496,6 +505,100 @@ negative (a withdrawal against the goal) but not zero.
   "is_reached": false
 }
 ```
+
+## Income Allocation
+
+Splits an incoming amount across envelope accounts by a saved profile, then records the transfers.
+
+**`AllocationKind`:** `plan_fill` (fill each envelope's monthly plan, top rule first; transfers
+already made this month count) · `percent` (each rule gets its share of the amount)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/allocation/profiles` | List profiles with their rules. |
+| `POST` | `/allocation/profiles` | Create a profile. |
+| `PUT` | `/allocation/profiles/{id}` | Replace a profile and all its rules. |
+| `DELETE` | `/allocation/profiles/{id}` | Delete a profile. |
+| `POST` | `/allocation/preview` | Suggested amount per envelope — writes nothing. |
+| `POST` | `/allocation/apply` | Create one transfer per line (and goal contributions). |
+
+**Profile body:** `{"name": "Salary", "kind": "percent", "remainder_account_id": null, "rules":
+[{"account_id": 3, "percent": 60}, {"account_id": 4, "percent": 40, "goal_id": 1}]}`. Rule order is
+priority. `plan_fill` rules take `amount` (monthly plan), `percent` rules take `percent`.
+
+**Preview:** `{"profile_id": 1, "amount": 1000}` (optional `year`/`month` for `plan_fill`) →
+`lines[]` with `planned`/`percent`, `already`, `suggested`, plus `remainder` for the remainder
+account and what stays on the source.
+
+**Apply:** `{"source_account_id": 1, "date": "2026-09-01", "note": "Salary",
+"lines": [{"account_id": 3, "amount": 600}, {"account_id": 4, "amount": 400, "goal_id": 1}]}` →
+`{"transfers_created": 2, "contributions_created": 1}`. A line to the source account itself is `400`.
+
+The web page `/allocate` accepts `?amount=<sum>&profile=<id>` to open pre-filled.
+
+## Turnover (resale bookkeeping)
+
+Tracks buying goods and reselling them: a product catalogue, one purchase row per unit (it is also
+the stock list), sales, and statistics. Money moves by itself on the **business account** chosen in
+the settings — purchases and sales create, update and delete their own transactions there (see
+[Turnover-owned transactions](#transactions)).
+
+**`PurchaseStatus`:** `ordered` · `paid` · `in_transit` · `received` · `checking` · `in_stock` ·
+`listed` · `sold` · `lost` · `returned` (to the seller)
+**`SaleStatus`:** `completed` · `returned`
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` / `PUT` | `/turnover/settings` | Read / partially update the settings. |
+| `GET` / `POST` | `/turnover/products` | List products with per-product stats / create one. |
+| `PATCH` / `DELETE` | `/turnover/products/{id}` | Update / delete (`409` while it has purchases). |
+| `GET` / `POST` | `/turnover/purchases` | List / create a purchase (one unit). |
+| `PATCH` / `DELETE` | `/turnover/purchases/{id}` | Update / delete (its transactions and sales go with it). |
+| `GET` / `POST` | `/turnover/sales` | List / create a sale of one unit. |
+| `PATCH` / `DELETE` | `/turnover/sales/{id}` | Update / delete (the unit goes back in stock). |
+| `GET` | `/turnover/overview` | Capital, goal progress, results, losses, this vs last month, profit split, warnings. |
+| `GET` | `/turnover/monthly` | One row per month since the start of accounting. |
+| `GET` | `/turnover/forecast` | Three scenarios: 1, 2 and 3 sales a month. |
+
+The three stats endpoints take an optional `?as_of=YYYY-MM-DD` (default: the server's today).
+
+**Settings:** `business_account_id`, `start_date`, `capital_goal` (default `100000`),
+`profit_profile_id` (a `percent` allocation profile), and the forecast parameters
+`forecast_unit_cost`, `forecast_sale_price`, `forecast_sale_costs`, `forecast_delay_months`,
+`forecast_monthly_topup`. Saving settings creates the four categories the generated transactions
+use, if they don't exist yet.
+
+**Product body:** `{"name": "Widget", "code_prefix": "WID", "planned_cost": 1000,
+"planned_price": 1500}`. The product's `next_unit_code` (e.g. `"WID-003"`) is the next free unit ID.
+
+**Purchase body:**
+
+```json
+{
+  "product_id": 1, "unit_code": "WID-003", "seller": "Shop", "status": "in_transit",
+  "ordered_date": "2026-09-01", "paid_date": "2026-09-02",
+  "cost": 1000, "delivery_cost": 100, "extra_cost": 0,
+  "paid_earlier": false, "write_off_date": null, "refund_amount": null, "refund_date": null,
+  "notes": null
+}
+```
+
+- `paid_date` set and `paid_earlier` false → an expense of the full cost (`cost + delivery_cost +
+  extra_cost`) on the business account, dated `paid_date`. `paid_earlier: true` means the unit was
+  paid before accounting started or from another account: no transaction.
+- `refund_amount` + `refund_date` (seller refund or compensation for a lost unit) → an income.
+- `lost` / `returned` units are written off in the month of `write_off_date`.
+- A unit with a completed sale is `sold`; changing its status by hand is `409`.
+- `unit_code` is unique per user (`409`).
+
+**Sale body:** `{"purchase_id": 3, "sale_date": "2026-10-05", "price": 1500, "commission": 75,
+"buyer_delivery": 0, "other_costs": 0, "status": "completed", "notes": null}`.
+A `completed` sale creates an income of `price` and an expense of the selling costs, and marks the
+unit `sold`; switching it to `returned` removes the income, keeps the costs, and puts the unit back
+in stock. Selling a unit that is already sold, lost or returned is `409`. Profit = price − selling
+costs − the unit's full cost.
+
+Turnover settings, products, purchases and sales are included in [Backup & Restore](#backup--restore).
 
 ## Assets & Net Worth
 

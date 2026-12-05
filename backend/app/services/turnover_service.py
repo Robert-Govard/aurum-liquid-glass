@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +38,17 @@ _CATEGORIES: tuple[tuple[str, str, CategoryKind, str, str], ...] = (
     ("sale_costs_category_id", "Расходы на продажу", CategoryKind.EXPENSE, "receipt", "#eb6834"),
     ("refund_category_id", "Возврат за товар", CategoryKind.INCOME, "undo-2", "#2a78d6"),
 )
+
+
+async def _flush_unique(session: AsyncSession, detail: str) -> None:
+    """Flushes, turning a unique-index violation into 409. The pre-checks
+    (_ensure_prefix_free, _ensure_unit_code_free) give the friendly error;
+    this covers two saves racing past them at the same time."""
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=detail) from None
 
 
 # --- Settings ---------------------------------------------------------------
@@ -132,6 +144,7 @@ async def create_product(session: AsyncSession, payload: ProductInput, user_id: 
     await _ensure_prefix_free(session, payload.code_prefix, user_id)
     product = TurnoverProduct(**payload.model_dump(), user_id=user_id)
     session.add(product)
+    await _flush_unique(session, "A product with this ID prefix already exists")
     await session.commit()
     await session.refresh(product)
     return product
@@ -144,6 +157,7 @@ async def update_product(session: AsyncSession, product_id: int, payload: Produc
         await _ensure_prefix_free(session, updates["code_prefix"], user_id, exclude_id=product.id)
     for field, value in updates.items():
         setattr(product, field, value)
+    await _flush_unique(session, "A product with this ID prefix already exists")
     await session.commit()
     await session.refresh(product)
     return product
@@ -303,7 +317,7 @@ async def create_purchase(session: AsyncSession, payload: PurchaseInput, user_id
     settings = await get_settings(session, user_id)
     purchase = TurnoverPurchase(**payload.model_dump(), user_id=user_id)
     session.add(purchase)
-    await session.flush()
+    await _flush_unique(session, "A purchase with this unit ID already exists")
     await sync_purchase_money(session, purchase, settings)
     await session.commit()
     return await get_purchase(session, purchase.id, user_id)
@@ -322,8 +336,16 @@ async def update_purchase(
         await get_owned_or_404(session, TurnoverProduct, updates["product_id"], user_id, detail="Product not found")
     if "unit_code" in updates:
         await _ensure_unit_code_free(session, updates["unit_code"], user_id, exclude_id=purchase.id)
+    # A unit with a completed sale is «Продана» by that sale; its status is
+    # changed by returning or deleting the sale, not by hand.
+    if (
+        updates.get("status", PurchaseStatus.SOLD) != PurchaseStatus.SOLD
+        and any(s.status == SaleStatus.COMPLETED for s in purchase.sales)
+    ):
+        raise HTTPException(status_code=409, detail="The unit has a completed sale — return or delete the sale first")
     for field, value in updates.items():
         setattr(purchase, field, value)
+    await _flush_unique(session, "A purchase with this unit ID already exists")
     settings = await get_settings(session, user_id)
     await sync_purchase_money(session, purchase, settings)
     await session.commit()

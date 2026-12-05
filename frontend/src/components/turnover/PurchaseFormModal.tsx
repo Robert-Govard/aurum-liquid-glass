@@ -144,7 +144,12 @@ export function PurchaseFormModal({ open, onClose, purchase }: Props) {
       await save.mutateAsync({ id: purchase?.id ?? null, input: toInput(form) });
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 409 ? t("turnover.purchase.codeTaken") : t("turnover.saveError"));
+      if (err instanceof ApiError && err.status === 409) {
+        // 409 means either the unit ID is taken or the unit is sold by a sale.
+        setError(purchase?.has_sale ? t("turnover.purchase.soldBySale") : t("turnover.purchase.codeTaken"));
+      } else {
+        setError(t("turnover.saveError"));
+      }
     }
   }
 
@@ -193,13 +198,21 @@ export function PurchaseFormModal({ open, onClose, purchase }: Props) {
             </div>
             <div>
               <Label htmlFor="pu-status">{t("turnover.purchase.status")}</Label>
-              <Select id="pu-status" value={form.status} onChange={(e) => set("status", e.target.value as PurchaseStatus)}>
+              {/* A unit with a completed sale is «Продана» because of that sale —
+                  its status changes by returning or deleting the sale. */}
+              <Select
+                id="pu-status"
+                value={form.status}
+                disabled={!!purchase?.has_sale}
+                onChange={(e) => set("status", e.target.value as PurchaseStatus)}
+              >
                 {PURCHASE_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {t(`turnover.status.${s}` as TranslationKey)}
                   </option>
                 ))}
               </Select>
+              {purchase?.has_sale && <p className="mt-1 text-xs text-text-muted">{t("turnover.purchase.soldBySale")}</p>}
             </div>
             <div>
               <Label htmlFor="pu-seller">{t("turnover.purchase.seller")}</Label>

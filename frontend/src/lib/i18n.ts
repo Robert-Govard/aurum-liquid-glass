@@ -645,6 +645,8 @@ const ru = {
 
   "transactions.form.turnoverLocked": "Операция создана в «Обороте»: сумма, дата, счёт и тип меняются там. Здесь можно поменять категорию, описание, заметку и метки.",
 
+  "turnover.purchase.soldBySale": "Статус задаёт продажа: чтобы его поменять, переведите продажу в «Возврат» или удалите её.",
+
   "category.expenseSectionTitle": "Категории расходов",
   "category.incomeSectionTitle": "Категории доходов",
   "category.empty": "Категорий пока нет.",
@@ -1401,6 +1403,8 @@ const en: Record<keyof typeof ru, string> = {
   "turnover.forecast.shortage12": "Months short of cash",
 
   "transactions.form.turnoverLocked": "Created by «Turnover»: amount, date, account and type are changed there. Here you can change the category, description, note and tags.",
+
+  "turnover.purchase.soldBySale": "The status comes from the sale: to change it, mark the sale returned or delete it.",
 
   "category.expenseSectionTitle": "Expense categories",
   "category.incomeSectionTitle": "Income categories",

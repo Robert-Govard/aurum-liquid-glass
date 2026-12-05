@@ -37,6 +37,14 @@ export const updateTurnoverSale = (id: number, input: Partial<TurnoverSaleInput>
   api.patch<TurnoverSale>(`/turnover/sales/${id}`, input);
 export const deleteTurnoverSale = (id: number) => api.delete<void>(`/turnover/sales/${id}`);
 
-export const fetchTurnoverOverview = () => api.get<TurnoverOverview>("/turnover/overview");
-export const fetchTurnoverMonthly = () => api.get<TurnoverMonthRow[]>("/turnover/monthly");
-export const fetchTurnoverForecast = () => api.get<TurnoverForecastScenario[]>("/turnover/forecast");
+/** Stats are computed "as of today" — the user's today, not the server's:
+ * the server runs in UTC, so around midnight (and in the first hours of a
+ * month) its date would put «этот месяц» in the wrong month. */
+function asOfToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export const fetchTurnoverOverview = () => api.get<TurnoverOverview>(`/turnover/overview?as_of=${asOfToday()}`);
+export const fetchTurnoverMonthly = () => api.get<TurnoverMonthRow[]>(`/turnover/monthly?as_of=${asOfToday()}`);
+export const fetchTurnoverForecast = () => api.get<TurnoverForecastScenario[]>(`/turnover/forecast?as_of=${asOfToday()}`);
