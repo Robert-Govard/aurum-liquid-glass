@@ -335,3 +335,122 @@ async def test_plan_fill_counts_transfer_on_last_day_of_month(client: AsyncClien
 
     assert money(result["lines"][0]["already"]) == money(80)
     assert money(result["lines"][0]["suggested"]) == money(20)
+
+
+# --- Apply -----------------------------------------------------------------
+
+
+async def _balances(client: AsyncClient) -> dict[int, object]:
+    return {acc["id"]: money(acc["balance"]) for acc in (await client.get("/accounts")).json()}
+
+
+async def _transaction_count(client: AsyncClient) -> int:
+    resp = await client.get("/transactions")
+    body = resp.json()
+    return body["total"] if isinstance(body, dict) else len(body)
+
+
+async def test_apply_creates_transfers_and_goal_contribution(client: AsyncClient):
+    # The test user is on the Free plan (3 accounts max), hence only three.
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+    b = await _account(client, "B")
+    goal_id = await _goal(client)
+
+    resp = await client.post(
+        "/allocation/apply",
+        json={
+            "source_account_id": source,
+            "date": "2026-03-05",
+            "lines": [{"account_id": a, "amount": "300", "goal_id": goal_id}, {"account_id": b, "amount": "120"}],
+        },
+    )
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json() == {"transfers_created": 2, "contributions_created": 1}
+    balances = await _balances(client)
+    assert balances[source] == money(-420)
+    assert balances[a] == money(300)
+    assert balances[b] == money(120)
+    goal = next(g for g in (await client.get("/goals")).json() if g["id"] == goal_id)
+    assert money(goal["current_amount"]) == money(300)
+
+
+async def test_apply_skips_zero_lines(client: AsyncClient):
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+    b = await _account(client, "B")
+
+    resp = await client.post(
+        "/allocation/apply",
+        json={
+            "source_account_id": source,
+            "date": "2026-03-05",
+            "lines": [{"account_id": a, "amount": "50"}, {"account_id": b, "amount": "0"}],
+        },
+    )
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json() == {"transfers_created": 1, "contributions_created": 0}
+    assert await _transaction_count(client) == 1
+
+
+async def test_apply_rejects_source_in_lines(client: AsyncClient):
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+
+    resp = await client.post(
+        "/allocation/apply",
+        json={
+            "source_account_id": source,
+            "date": "2026-03-05",
+            "lines": [{"account_id": a, "amount": "10"}, {"account_id": source, "amount": "5"}],
+        },
+    )
+
+    assert resp.status_code == 400
+    assert await _transaction_count(client) == 0
+
+
+async def test_apply_rejects_foreign_account(client: AsyncClient):
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+    other = auth_headers((await register_user(client, "other@example.com"))["access_token"])
+    foreign = await _account(client, "Theirs", headers=other)
+
+    resp = await client.post(
+        "/allocation/apply",
+        json={
+            "source_account_id": source,
+            "date": "2026-03-05",
+            "lines": [{"account_id": a, "amount": "10"}, {"account_id": foreign, "amount": "5"}],
+        },
+    )
+
+    assert resp.status_code == 404
+    assert await _transaction_count(client) == 0
+
+
+async def test_apply_rejects_archived_account(client: AsyncClient):
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+    assert (await client.patch(f"/accounts/{a}", json={"is_archived": True})).status_code == 200
+
+    resp = await client.post(
+        "/allocation/apply",
+        json={"source_account_id": source, "date": "2026-03-05", "lines": [{"account_id": a, "amount": "10"}]},
+    )
+
+    assert resp.status_code == 404
+
+
+async def test_apply_all_zero_lines_rejected(client: AsyncClient):
+    source = await _account(client, "Source")
+    a = await _account(client, "A")
+
+    resp = await client.post(
+        "/allocation/apply",
+        json={"source_account_id": source, "date": "2026-03-05", "lines": [{"account_id": a, "amount": "0"}]},
+    )
+
+    assert resp.status_code == 400

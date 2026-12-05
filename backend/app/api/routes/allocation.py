@@ -4,6 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_session
 from app.models.user import User
 from app.schemas.allocation import (
+    AllocationApplyRequest,
+    AllocationApplyResult,
     AllocationPreviewRequest,
     AllocationPreviewResponse,
     AllocationProfileInput,
@@ -56,3 +58,12 @@ async def preview_route(
     current_user: User = Depends(get_current_user),
 ) -> AllocationPreviewResponse:
     return await service.preview_allocation(session, payload, current_user.id)
+
+
+@router.post("/apply", response_model=AllocationApplyResult, status_code=201)
+async def apply_route(
+    payload: AllocationApplyRequest,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> AllocationApplyResult:
+    return await service.apply_allocation(session, payload, current_user.id)

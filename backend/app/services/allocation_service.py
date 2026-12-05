@@ -23,9 +23,11 @@ from sqlalchemy.orm import selectinload
 from app.models.account import Account
 from app.models.allocation import AllocationProfile, AllocationRule
 from app.models.enums import AllocationKind, TransactionType
-from app.models.goal import Goal
+from app.models.goal import Goal, GoalContribution
 from app.models.transaction import Transaction
 from app.schemas.allocation import (
+    AllocationApplyRequest,
+    AllocationApplyResult,
     AllocationPreviewLine,
     AllocationPreviewRequest,
     AllocationPreviewResponse,
@@ -252,3 +254,43 @@ async def preview_allocation(
         remainder=remainder,
         unallocated=unallocated,
     )
+
+
+async def apply_allocation(
+    session: AsyncSession, payload: AllocationApplyRequest, user_id: int
+) -> AllocationApplyResult:
+    """Posts a (possibly hand-edited) split as one TRANSFER per non-zero
+    line, plus a goal contribution for lines linked to a goal. Everything is
+    validated before anything is added, and committed once — a bad line
+    leaves no partial allocation behind."""
+    await get_active_account_or_404(session, payload.source_account_id, user_id)
+    lines = [line for line in payload.lines if line.amount > 0]
+    if not lines:
+        raise HTTPException(status_code=400, detail="Nothing to allocate")
+    accounts: dict[int, Account] = {}
+    for line in lines:
+        if line.account_id == payload.source_account_id:
+            raise HTTPException(status_code=400, detail="Cannot allocate to the source account itself")
+        accounts[line.account_id] = await get_active_account_or_404(session, line.account_id, user_id)
+        if line.goal_id is not None:
+            await get_owned_or_404(session, Goal, line.goal_id, user_id, detail="Goal not found")
+
+    prefix = payload.note or "Allocation"
+    contributions = 0
+    for line in lines:
+        session.add(
+            Transaction(
+                account_id=payload.source_account_id,
+                transfer_account_id=line.account_id,
+                type=TransactionType.TRANSFER,
+                amount=line.amount,
+                description=f"{prefix}: {accounts[line.account_id].name}"[:255],
+                date=payload.date,
+                user_id=user_id,
+            )
+        )
+        if line.goal_id is not None:
+            session.add(GoalContribution(goal_id=line.goal_id, amount=line.amount, date=payload.date, note=prefix))
+            contributions += 1
+    await session.commit()
+    return AllocationApplyResult(transfers_created=len(lines), contributions_created=contributions)

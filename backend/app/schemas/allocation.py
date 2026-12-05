@@ -1,5 +1,6 @@
 """Request/response shapes for income allocation (see
 services/allocation_service.py for the rules behind them)."""
+from datetime import date as date_
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
@@ -79,3 +80,23 @@ class AllocationPreviewResponse(BaseModel):
     remainder: Decimal
     # Left on the source account: no remainder account configured.
     unallocated: Decimal
+
+
+class AllocationApplyLine(BaseModel):
+    account_id: int
+    amount: Decimal = Field(ge=0)
+    goal_id: int | None = None
+
+
+class AllocationApplyRequest(BaseModel):
+    source_account_id: int
+    date: date_
+    # Prefix for each transfer's description and the goal contribution's
+    # note — the client sends it in the user's language.
+    note: str | None = Field(default=None, max_length=200)
+    lines: list[AllocationApplyLine] = Field(min_length=1)
+
+
+class AllocationApplyResult(BaseModel):
+    transfers_created: int
+    contributions_created: int
