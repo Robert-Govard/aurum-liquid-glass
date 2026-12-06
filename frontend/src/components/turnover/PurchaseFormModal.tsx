@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
-import { Input, Label } from "@/components/ui/Input";
+import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
 import { PURCHASE_STATUSES, fmtMoney, todayIso, toNullable } from "@/components/turnover/turnoverFormat";
@@ -33,6 +33,7 @@ interface FormState {
   refund_amount: string;
   refund_date: string;
   notes: string;
+  size: string;
 }
 
 const EMPTY: FormState = {
@@ -52,6 +53,7 @@ const EMPTY: FormState = {
   refund_amount: "",
   refund_date: "",
   notes: "",
+  size: "",
 };
 
 function fromPurchase(p: TurnoverPurchase): FormState {
@@ -72,6 +74,7 @@ function fromPurchase(p: TurnoverPurchase): FormState {
     refund_amount: p.refund_amount ?? "",
     refund_date: p.refund_date ?? "",
     notes: p.notes ?? "",
+    size: p.size ?? "",
   };
 }
 
@@ -93,6 +96,7 @@ function toInput(form: FormState): TurnoverPurchaseInput {
     refund_amount: toNullable(form.refund_amount),
     refund_date: toNullable(form.refund_date),
     notes: toNullable(form.notes),
+    size: toNullable(form.size),
   };
 }
 
@@ -120,6 +124,8 @@ export function PurchaseFormModal({ open, onClose, purchase }: Props) {
     () => (Number(form.cost) || 0) + (Number(form.delivery_cost) || 0) + (Number(form.extra_cost) || 0),
     [form.cost, form.delivery_cost, form.extra_cost]
   );
+  // Size only makes sense for clothing; for other products the field is hidden.
+  const isClothing = !!products?.find((p) => String(p.id) === form.product_id)?.is_clothing;
   const isWriteOff = form.status === "lost" || form.status === "returned";
   const movesMoney = !!form.paid_date && !form.paid_earlier && settings?.business_account_id != null;
 
@@ -218,6 +224,12 @@ export function PurchaseFormModal({ open, onClose, purchase }: Props) {
               <Label htmlFor="pu-seller">{t("turnover.purchase.seller")}</Label>
               <Input id="pu-seller" value={form.seller} onChange={(e) => set("seller", e.target.value)} />
             </div>
+            {isClothing && (
+              <div>
+                <Label htmlFor="pu-size">{t("turnover.purchase.size")}</Label>
+                <Input id="pu-size" maxLength={20} value={form.size} onChange={(e) => set("size", e.target.value)} placeholder="M" />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-3">
@@ -260,8 +272,8 @@ export function PurchaseFormModal({ open, onClose, purchase }: Props) {
           )}
 
           <div>
-            <Label htmlFor="pu-notes">{t("turnover.notes")}</Label>
-            <Input id="pu-notes" value={form.notes} onChange={(e) => set("notes", e.target.value)} />
+            <Label htmlFor="pu-notes">{t("turnover.purchase.comment")}</Label>
+            <Textarea id="pu-notes" rows={3} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
           </div>
 
           {error && <p className="text-sm text-danger">{error}</p>}

@@ -18,6 +18,7 @@ from app.models.enums import (
     SaleStatus,
     TransactionType,
 )
+from app.schemas.turnover import PhotoContentType
 
 
 class AccountBackup(BaseModel):
@@ -274,6 +275,8 @@ class TurnoverProductBackup(BaseModel):
     code_prefix: str
     planned_cost: Decimal | None
     planned_price: Decimal | None
+    # Defaulted: backups made before unit details restore as non-clothing.
+    is_clothing: bool = False
 
 
 class TurnoverPurchaseBackup(BaseModel):
@@ -298,6 +301,16 @@ class TurnoverPurchaseBackup(BaseModel):
     notes: str | None
     payment_transaction_id: int | None
     refund_transaction_id: int | None
+    size: str | None = None
+
+
+class TurnoverPhotoBackup(BaseModel):
+    """A unit photo; `data` is the image bytes, base64-encoded."""
+
+    id: int
+    purchase_id: int
+    content_type: PhotoContentType
+    data: str
 
 
 class TurnoverSaleBackup(BaseModel):
@@ -363,3 +376,5 @@ class BackupPayload(BaseModel):
     turnover_products: list[TurnoverProductBackup] = Field(default_factory=list)
     turnover_purchases: list[TurnoverPurchaseBackup] = Field(default_factory=list)
     turnover_sales: list[TurnoverSaleBackup] = Field(default_factory=list)
+    # Defaulted: backups made before unit photos existed still import.
+    turnover_photos: list[TurnoverPhotoBackup] = Field(default_factory=list)

@@ -2,6 +2,7 @@ import { api } from "@/api/client";
 import type {
   TurnoverForecastScenario,
   TurnoverMonthRow,
+  TurnoverPhotoInput,
   TurnoverOverview,
   TurnoverProduct,
   TurnoverProductInput,
@@ -48,3 +49,10 @@ function asOfToday(): string {
 export const fetchTurnoverOverview = () => api.get<TurnoverOverview>(`/turnover/overview?as_of=${asOfToday()}`);
 export const fetchTurnoverMonthly = () => api.get<TurnoverMonthRow[]>(`/turnover/monthly?as_of=${asOfToday()}`);
 export const fetchTurnoverForecast = () => api.get<TurnoverForecastScenario[]>(`/turnover/forecast?as_of=${asOfToday()}`);
+
+// Photos of a purchased unit. Images need the auth header, so they are
+// downloaded as blobs rather than linked by URL.
+export const addTurnoverPhoto = (purchaseId: number, input: TurnoverPhotoInput) =>
+  api.post<{ id: number; purchase_id: number }>(`/turnover/purchases/${purchaseId}/photos`, input);
+export const fetchTurnoverPhoto = (id: number) => api.getBlob(`/turnover/photos/${id}`);
+export const deleteTurnoverPhoto = (id: number) => api.delete<void>(`/turnover/photos/${id}`);

@@ -3,6 +3,7 @@ import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input, Label } from "@/components/ui/Input";
+import { Switch } from "@/components/ui/Switch";
 import { toNullable } from "@/components/turnover/turnoverFormat";
 import { useSaveTurnoverProduct } from "@/hooks/useTurnover";
 import { useTranslation } from "@/lib/i18n";
@@ -20,6 +21,7 @@ export function ProductFormModal({ open, onClose, product }: Props) {
   const { t } = useTranslation();
   const save = useSaveTurnoverProduct();
   const [form, setForm] = useState(EMPTY);
+  const [isClothing, setIsClothing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +36,7 @@ export function ProductFormModal({ open, onClose, product }: Props) {
           }
         : EMPTY
     );
+    setIsClothing(product?.is_clothing ?? false);
     setError(null);
   }, [open, product]);
 
@@ -48,6 +51,7 @@ export function ProductFormModal({ open, onClose, product }: Props) {
           code_prefix: form.code_prefix.trim(),
           planned_cost: toNullable(form.planned_cost),
           planned_price: toNullable(form.planned_price),
+          is_clothing: isClothing,
         },
       });
       onClose();
@@ -80,6 +84,13 @@ export function ProductFormModal({ open, onClose, product }: Props) {
             <Label htmlFor="tp-price">{t("turnover.product.plannedPrice")}</Label>
             <Input id="tp-price" type="number" min="0" step="0.01" inputMode="decimal" value={form.planned_price} onChange={set("planned_price")} />
           </div>
+        </div>
+        <div className="flex items-start justify-between gap-3 rounded-lg bg-surface-2 p-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-text-primary">{t("turnover.product.isClothing")}</p>
+            <p className="text-xs text-text-muted">{t("turnover.product.isClothingHint")}</p>
+          </div>
+          <Switch checked={isClothing} onChange={setIsClothing} aria-label={t("turnover.product.isClothing")} />
         </div>
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">

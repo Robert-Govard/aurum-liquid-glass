@@ -2,6 +2,7 @@
 and services/turnover_stats_service.py for the rules behind them)."""
 from datetime import date as date_
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,6 +48,7 @@ class ProductInput(BaseModel):
     code_prefix: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9А-Яа-яЁё_]+$")
     planned_cost: Decimal | None = _Money
     planned_price: Decimal | None = _Money
+    is_clothing: bool = False
 
 
 class ProductUpdate(BaseModel):
@@ -54,6 +56,7 @@ class ProductUpdate(BaseModel):
     code_prefix: str | None = Field(default=None, min_length=1, max_length=20, pattern=r"^[A-Za-z0-9А-Яа-яЁё_]+$")
     planned_cost: Decimal | None = _Money
     planned_price: Decimal | None = _Money
+    is_clothing: bool | None = None
 
 
 class ProductRead(BaseModel):
@@ -62,6 +65,7 @@ class ProductRead(BaseModel):
     code_prefix: str
     planned_cost: Decimal | None
     planned_price: Decimal | None
+    is_clothing: bool = False
     next_unit_code: str
     # Per-product results (filled by turnover_stats_service).
     bought: int = 0
@@ -93,6 +97,7 @@ class PurchaseInput(BaseModel):
     refund_amount: Decimal | None = _Money
     refund_date: date_ | None = None
     notes: str | None = None
+    size: str | None = Field(default=None, max_length=20)
 
 
 class PurchaseUpdate(BaseModel):
@@ -114,6 +119,7 @@ class PurchaseUpdate(BaseModel):
     refund_amount: Decimal | None = _Money
     refund_date: date_ | None = None
     notes: str | None = None
+    size: str | None = Field(default=None, max_length=20)
 
 
 class PurchaseRead(BaseModel):
@@ -141,6 +147,26 @@ class PurchaseRead(BaseModel):
     payment_transaction_id: int | None
     refund_transaction_id: int | None
     has_sale: bool
+    size: str | None = None
+    product_is_clothing: bool = False
+    # Oldest first; each image is served by GET /turnover/photos/{id}.
+    photo_ids: list[int] = []
+
+
+# Image types a unit photo may have. SVG is left out on purpose: it can carry
+# scripts, and the photos are served from the app's own origin.
+PhotoContentType = Literal["image/jpeg", "image/png", "image/webp"]
+
+
+class PhotoInput(BaseModel):
+    content_type: PhotoContentType
+    # The image bytes, base64-encoded (the client shrinks the image first).
+    data: str
+
+
+class PhotoRead(BaseModel):
+    id: int
+    purchase_id: int
 
 
 class SaleInput(BaseModel):

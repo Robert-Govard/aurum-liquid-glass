@@ -123,6 +123,7 @@ async def product_to_read(session: AsyncSession, product: TurnoverProduct) -> Pr
         code_prefix=product.code_prefix,
         planned_cost=product.planned_cost,
         planned_price=product.planned_price,
+        is_clothing=product.is_clothing,
         next_unit_code=await _next_unit_code(session, product),
     )
 
@@ -153,6 +154,10 @@ async def create_product(session: AsyncSession, payload: ProductInput, user_id: 
 async def update_product(session: AsyncSession, product_id: int, payload: ProductUpdate, user_id: int) -> TurnoverProduct:
     product = await get_owned_or_404(session, TurnoverProduct, product_id, user_id, detail="Product not found")
     updates = payload.model_dump(exclude_unset=True)
+    # Columns that can't be NULL keep their value when sent as null.
+    for field in ("name", "code_prefix", "is_clothing"):
+        if field in updates and updates[field] is None:
+            del updates[field]
     if updates.get("code_prefix"):
         await _ensure_prefix_free(session, updates["code_prefix"], user_id, exclude_id=product.id)
     for field, value in updates.items():
@@ -272,11 +277,17 @@ def purchase_to_read(purchase: TurnoverPurchase) -> PurchaseRead:
             "product_name": purchase.product.name,
             "full_cost": full_cost(purchase),
             "has_sale": any(s.status == SaleStatus.COMPLETED for s in purchase.sales),
+            "product_is_clothing": purchase.product.is_clothing,
+            "photo_ids": [photo.id for photo in purchase.photos],
         }
     )
 
 
-_PURCHASE_LOAD = (selectinload(TurnoverPurchase.product), selectinload(TurnoverPurchase.sales))
+_PURCHASE_LOAD = (
+    selectinload(TurnoverPurchase.product),
+    selectinload(TurnoverPurchase.sales),
+    selectinload(TurnoverPurchase.photos),
+)
 
 
 async def list_purchases(session: AsyncSession, user_id: int) -> list[TurnoverPurchase]:

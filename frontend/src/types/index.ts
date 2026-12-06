@@ -723,6 +723,8 @@ export interface TurnoverProduct {
   code_prefix: string;
   planned_cost: string | null;
   planned_price: string | null;
+  /** Clothing units have a size, shown in the unit card. */
+  is_clothing: boolean;
   next_unit_code: string;
   bought: number;
   in_transit: number;
@@ -741,6 +743,7 @@ export interface TurnoverProductInput {
   code_prefix: string;
   planned_cost: string | null;
   planned_price: string | null;
+  is_clothing: boolean;
 }
 
 export interface TurnoverPurchase {
@@ -766,12 +769,32 @@ export interface TurnoverPurchase {
   payment_transaction_id: number | null;
   refund_transaction_id: number | null;
   has_sale: boolean;
+  /** Clothing size; only meaningful when product_is_clothing. */
+  size: string | null;
+  product_is_clothing: boolean;
+  /** Oldest first; each image comes from GET /turnover/photos/{id}. */
+  photo_ids: number[];
 }
 
 export type TurnoverPurchaseInput = Omit<
   TurnoverPurchase,
-  "id" | "product_name" | "full_cost" | "payment_transaction_id" | "refund_transaction_id" | "has_sale"
+  | "id"
+  | "product_name"
+  | "full_cost"
+  | "payment_transaction_id"
+  | "refund_transaction_id"
+  | "has_sale"
+  | "product_is_clothing"
+  | "photo_ids"
 >;
+
+export type TurnoverPhotoContentType = "image/jpeg" | "image/png" | "image/webp";
+
+export interface TurnoverPhotoInput {
+  content_type: TurnoverPhotoContentType;
+  /** Image bytes, base64-encoded. */
+  data: string;
+}
 
 export interface TurnoverSale {
   id: number;

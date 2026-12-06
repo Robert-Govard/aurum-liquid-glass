@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { CreditCard, Pencil, Plus, Trash2 } from "lucide-react";
+import { Camera, CreditCard, Pencil, Plus, Trash2 } from "lucide-react";
+import { PurchaseDetailsModal } from "@/components/turnover/PurchaseDetailsModal";
 import { PurchaseFormModal } from "@/components/turnover/PurchaseFormModal";
 import { PurchaseStatusBadge } from "@/components/turnover/PurchaseStatusBadge";
 import { TurnoverLayout } from "@/components/turnover/TurnoverLayout";
@@ -22,6 +23,9 @@ export function TurnoverPurchasesPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TurnoverPurchase | null>(null);
+  // The unit card reads the unit from the live list, so new photos show at once.
+  const [detailsId, setDetailsId] = useState<number | null>(null);
+  const details = (purchases ?? []).find((p) => p.id === detailsId) ?? null;
 
   const visible = useMemo(
     () => (purchases ?? []).filter((p) => filter === "all" || purchaseGroup(p.status) === filter),
@@ -77,7 +81,21 @@ export function TurnoverPurchasesPage() {
                       <PurchaseStatusBadge status={p.status} />
                     </div>
                     <p className="truncate text-xs text-text-muted">
-                      {p.product_name}
+                      <button
+                        type="button"
+                        onClick={() => setDetailsId(p.id)}
+                        aria-label={t("turnover.details.open", { name: p.product_name })}
+                        className="font-medium text-text-secondary underline decoration-dotted underline-offset-2 hover:text-text-primary"
+                      >
+                        {p.product_name}
+                      </button>
+                      {p.photo_ids.length > 0 && (
+                        <span className="ml-1 inline-flex items-center gap-0.5 align-middle">
+                          <Camera size={11} aria-hidden />
+                          {p.photo_ids.length}
+                        </span>
+                      )}
+                      {p.size ? ` · ${p.size}` : ""}
                       {p.seller ? ` · ${p.seller}` : ""}
                       {p.paid_date ? ` · ${t("turnover.purchase.paidOn", { date: formatTransactionDate(p.paid_date, true) })}` : ""}
                       {p.paid_earlier ? ` · ${t("turnover.purchase.paidEarlierShort")}` : ""}
@@ -104,6 +122,14 @@ export function TurnoverPurchasesPage() {
         </CardContent>
       </Card>
       <PurchaseFormModal open={modalOpen} onClose={() => setModalOpen(false)} purchase={editing} />
+      <PurchaseDetailsModal
+        purchase={details}
+        onClose={() => setDetailsId(null)}
+        onEdit={(purchase) => {
+          setDetailsId(null);
+          open(purchase);
+        }}
+      />
     </TurnoverLayout>
   );
 }

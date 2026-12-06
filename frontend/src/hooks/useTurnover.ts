@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as turnoverApi from "@/api/turnover";
+import { prepareImage } from "@/lib/imageResize";
 import type {
   TurnoverProductInput,
   TurnoverPurchaseInput,
@@ -83,4 +84,32 @@ export function useSaveTurnoverSale() {
 export function useDeleteTurnoverSale() {
   const onSuccess = useInvalidateAll(true);
   return useMutation({ mutationFn: (id: number) => turnoverApi.deleteTurnoverSale(id), onSuccess });
+}
+
+/** One unit photo as a Blob. Kept outside the «Оборот» prefix: a photo never
+ * changes once uploaded, so refreshing the lists must not re-download it. */
+export const useTurnoverPhoto = (id: number) =>
+  useQuery({
+    queryKey: ["turnover-photo", id],
+    queryFn: () => turnoverApi.fetchTurnoverPhoto(id),
+    staleTime: Infinity,
+  });
+
+/** Shrinks each picked image on the device, then uploads them one by one. */
+export function useAddTurnoverPhotos() {
+  const onSuccess = useInvalidateAll(false);
+  return useMutation({
+    mutationFn: async ({ purchaseId, files }: { purchaseId: number; files: File[] }) => {
+      for (const file of files) {
+        await turnoverApi.addTurnoverPhoto(purchaseId, await prepareImage(file));
+      }
+    },
+    // Refresh even after a partial failure, so the photos that did upload show.
+    onSettled: onSuccess,
+  });
+}
+
+export function useDeleteTurnoverPhoto() {
+  const onSuccess = useInvalidateAll(false);
+  return useMutation({ mutationFn: (id: number) => turnoverApi.deleteTurnoverPhoto(id), onSuccess });
 }

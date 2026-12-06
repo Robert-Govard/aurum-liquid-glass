@@ -19,7 +19,9 @@ function doFetch(path: string, init: RequestInit | undefined, accessToken: strin
   });
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** Sends an authenticated request and returns the successful response, or
+ * throws ApiError. Shared by the JSON calls and the binary (image) ones. */
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let response = await doFetch(path, init, getAccessToken());
 
   if (response.status === 401) {
@@ -59,6 +61,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, message);
   }
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
 
   if (response.status === 204) {
     return undefined as T;
@@ -76,4 +83,6 @@ export const api = {
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  /** Binary download (e.g. a photo) with the same auth and refresh rules. */
+  getBlob: async (path: string) => (await send(path)).blob(),
 };

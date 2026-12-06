@@ -4,11 +4,12 @@ and per-user settings. Money is not stored here: a paid purchase, a refund
 and a sale each own ordinary Transaction rows on the user's business
 account, created and kept in sync by services/turnover_service.py and
 marked with Transaction.turnover_source. Statistics are derived on the fly
-(services/turnover_stats_service.py)."""
+(services/turnover_stats_service.py). Photos of a unit live in
+turnover_purchase_photos (services/turnover_photo_service.py)."""
 from datetime import date as date_
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, Enum, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, Enum, ForeignKey, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -65,6 +66,8 @@ class TurnoverProduct(Base, TimestampMixin):
     code_prefix: Mapped[str] = mapped_column(String(20), nullable=False)
     planned_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     planned_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # Clothing units have a size; the unit card shows it only for these.
+    is_clothing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
 
 
 class TurnoverPurchase(Base, TimestampMixin):
@@ -99,6 +102,8 @@ class TurnoverPurchase(Base, TimestampMixin):
     refund_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     refund_date: Mapped[date_ | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Clothing size as the seller wrote it (M, 48, 42.5, ...).
+    size: Mapped[str | None] = mapped_column(String(20), nullable=True)
     payment_transaction_id: Mapped[int | None] = mapped_column(
         ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
     )
@@ -108,6 +113,26 @@ class TurnoverPurchase(Base, TimestampMixin):
 
     product: Mapped[TurnoverProduct] = relationship()
     sales: Mapped[list["TurnoverSale"]] = relationship(back_populates="purchase", cascade="all, delete-orphan")
+    # Ordered oldest first; the image bytes are deferred, so loading a unit
+    # with its photos never pulls the images themselves.
+    photos: Mapped[list["TurnoverPhoto"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, order_by="TurnoverPhoto.id"
+    )
+
+
+class TurnoverPhoto(Base, TimestampMixin):
+    """One photo of a purchased unit, stored in the database so pg_dump and
+    the JSON backup carry it. The client shrinks images before upload."""
+
+    __tablename__ = "turnover_purchase_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    purchase_id: Mapped[int] = mapped_column(
+        ForeignKey("turnover_purchases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    content_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
 
 
 class TurnoverSale(Base, TimestampMixin):

@@ -563,7 +563,9 @@ the settings — purchases and sales create, update and delete their own transac
 | `GET` / `POST` | `/turnover/products` | List products with per-product stats / create one. |
 | `PATCH` / `DELETE` | `/turnover/products/{id}` | Update / delete (`409` while it has purchases). |
 | `GET` / `POST` | `/turnover/purchases` | List / create a purchase (one unit). |
-| `PATCH` / `DELETE` | `/turnover/purchases/{id}` | Update / delete (its transactions and sales go with it). |
+| `PATCH` / `DELETE` | `/turnover/purchases/{id}` | Update / delete (its transactions, sales and photos go with it). |
+| `POST` | `/turnover/purchases/{id}/photos` | Add a photo of the unit (see below). `409` past 10 photos. |
+| `GET` / `DELETE` | `/turnover/photos/{id}` | The image bytes (with its own `Content-Type`) / delete a photo. |
 | `GET` / `POST` | `/turnover/sales` | List / create a sale of one unit. |
 | `PATCH` / `DELETE` | `/turnover/sales/{id}` | Update / delete (the unit goes back in stock). |
 | `GET` | `/turnover/overview` | Capital, goal progress, results, losses, this vs last month, profit split, warnings. |
@@ -579,7 +581,8 @@ The three stats endpoints take an optional `?as_of=YYYY-MM-DD` (default: the ser
 use, if they don't exist yet.
 
 **Product body:** `{"name": "Widget", "code_prefix": "WID", "planned_cost": 1000,
-"planned_price": 1500}`. The product's `next_unit_code` (e.g. `"WID-003"`) is the next free unit ID.
+"planned_price": 1500, "is_clothing": false}`. `is_clothing` marks products whose units have a
+size. The product's `next_unit_code` (e.g. `"WID-003"`) is the next free unit ID.
 
 **Purchase body:**
 
@@ -589,9 +592,16 @@ use, if they don't exist yet.
   "ordered_date": "2026-09-01", "paid_date": "2026-09-02",
   "cost": 1000, "delivery_cost": 100, "extra_cost": 0,
   "paid_earlier": false, "write_off_date": null, "refund_amount": null, "refund_date": null,
-  "notes": null
+  "notes": null, "size": null
 }
 ```
+
+A purchase also returns `size` (clothing only), `product_is_clothing` and `photo_ids` (oldest first).
+
+**Photo body:** `{"content_type": "image/jpeg", "data": "<base64>"}`. Allowed types: `image/jpeg`,
+`image/png`, `image/webp`. The bytes must really be that type (`400` otherwise) and at most 2 MB
+(`413`). The web app shrinks photos to 1600 px JPEG before uploading. Photos are stored in the
+database and included in the backup (base64).
 
 - `paid_date` set and `paid_earlier` false → an expense of the full cost (`cost + delivery_cost +
   extra_cost`) on the business account, dated `paid_date`. `paid_earlier: true` means the unit was

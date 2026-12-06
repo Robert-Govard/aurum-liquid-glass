@@ -12,18 +12,19 @@ incompatible file is rejected (referential checks run first, before any row
 is touched), and any failure during the swap rolls the database back to
 exactly where it was, so a bad file never leaves the app half-restored.
 """
+import base64
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, undefer
 
 from app.core.config import APP_VERSION
 from app.models.account import Account
 from app.models.asset import Asset, AssetValuation
 from app.models.allocation import AllocationProfile, AllocationRule
-from app.models.turnover import TurnoverProduct, TurnoverPurchase, TurnoverSale, TurnoverSettings
+from app.models.turnover import TurnoverPhoto, TurnoverProduct, TurnoverPurchase, TurnoverSale, TurnoverSettings
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.crypto import CryptoHolding, CryptoPortfolio, CryptoTransaction
@@ -52,10 +53,13 @@ from app.schemas.backup import (
     TransactionSplitBackup,
     TurnoverProductBackup,
     TurnoverPurchaseBackup,
+    TurnoverPhotoBackup,
     TurnoverSaleBackup,
     TurnoverSettingsBackup,
 )
+from app.schemas.turnover import PhotoInput
 from app.services.scoped import scoped
+from app.services.turnover_photo_service import decode_photo
 from app.services.settings_service import get_or_create_app_settings
 
 BACKUP_FORMAT_VERSION = 1
@@ -125,6 +129,11 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
         await session.execute(scoped(select(TurnoverPurchase), TurnoverPurchase, user_id))
     ).scalars().all()
     turnover_sales = (await session.execute(scoped(select(TurnoverSale), TurnoverSale, user_id))).scalars().all()
+    turnover_photos = (
+        await session.execute(
+            scoped(select(TurnoverPhoto), TurnoverPhoto, user_id).options(undefer(TurnoverPhoto.data))
+        )
+    ).scalars().all()
 
     return BackupPayload(
         aurum_backup_version=BACKUP_FORMAT_VERSION,
@@ -156,6 +165,15 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
         turnover_products=[TurnoverProductBackup.model_validate(row) for row in turnover_products],
         turnover_purchases=[TurnoverPurchaseBackup.model_validate(row) for row in turnover_purchases],
         turnover_sales=[TurnoverSaleBackup.model_validate(row) for row in turnover_sales],
+        turnover_photos=[
+            TurnoverPhotoBackup(
+                id=row.id,
+                purchase_id=row.purchase_id,
+                content_type=row.content_type,
+                data=base64.b64encode(row.data).decode(),
+            )
+            for row in turnover_photos
+        ],
     )
 
 
@@ -270,6 +288,9 @@ def _validate_turnover_references(
         for txn_id in (p.payment_transaction_id, p.refund_transaction_id):
             if txn_id is not None and txn_id not in transaction_ids:
                 raise HTTPException(400, f"Turnover purchase {p.id} references unknown transaction_id {txn_id}")
+    for photo in payload.turnover_photos:
+        if photo.purchase_id not in purchase_ids:
+            raise HTTPException(400, f"Turnover photo {photo.id} references unknown purchase_id {photo.purchase_id}")
     for s in payload.turnover_sales:
         if s.purchase_id not in purchase_ids:
             raise HTTPException(400, f"Turnover sale {s.id} references unknown purchase_id {s.purchase_id}")
@@ -444,6 +465,17 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         session.add_all(TurnoverPurchase(**row.model_dump(), user_id=user_id) for row in payload.turnover_purchases)
         await session.flush()
         session.add_all(TurnoverSale(**row.model_dump(), user_id=user_id) for row in payload.turnover_sales)
+        # Photos go through the same checks as an upload (real image, size cap).
+        session.add_all(
+            TurnoverPhoto(
+                id=row.id,
+                purchase_id=row.purchase_id,
+                content_type=row.content_type,
+                data=decode_photo(PhotoInput(content_type=row.content_type, data=row.data)),
+                user_id=user_id,
+            )
+            for row in payload.turnover_photos
+        )
         await session.flush()
 
         for row in payload.transactions:
@@ -471,6 +503,7 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         await _reset_sequence(session, "turnover_products")
         await _reset_sequence(session, "turnover_purchases")
         await _reset_sequence(session, "turnover_sales")
+        await _reset_sequence(session, "turnover_purchase_photos")
 
         # app_settings is a per-user row, looked up (or created if this is
         # the user's very first restore) via get_or_create_app_settings and

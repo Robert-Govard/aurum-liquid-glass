@@ -1,12 +1,14 @@
 """«Оборот» — resale bookkeeping (see services/turnover_service.py)."""
 from datetime import date as date_
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
 from app.models.user import User
 from app.schemas.turnover import (
+    PhotoInput,
+    PhotoRead,
     ProductInput,
     ProductRead,
     ProductUpdate,
@@ -22,6 +24,7 @@ from app.schemas.turnover import (
     TurnoverSettingsRead,
     TurnoverSettingsUpdate,
 )
+from app.services import turnover_photo_service as photos
 from app.services import turnover_service as service
 from app.services import turnover_stats_service as stats
 
@@ -114,6 +117,41 @@ async def delete_purchase_route(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await service.delete_purchase(session, purchase_id, current_user.id)
+
+
+@router.post("/purchases/{purchase_id}/photos", response_model=PhotoRead, status_code=201)
+async def add_photo_route(
+    purchase_id: int,
+    payload: PhotoInput,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> PhotoRead:
+    photo = await photos.add_photo(session, purchase_id, payload, current_user.id)
+    return PhotoRead(id=photo.id, purchase_id=photo.purchase_id)
+
+
+@router.get("/photos/{photo_id}")
+async def read_photo_route(
+    photo_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    photo = await photos.get_photo(session, photo_id, current_user.id)
+    # nosniff: the browser must treat the bytes only as the stored image type.
+    return Response(
+        content=photo.data,
+        media_type=photo.content_type,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"},
+    )
+
+
+@router.delete("/photos/{photo_id}", status_code=204)
+async def delete_photo_route(
+    photo_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await photos.delete_photo(session, photo_id, current_user.id)
 
 
 @router.get("/sales", response_model=list[SaleRead])
