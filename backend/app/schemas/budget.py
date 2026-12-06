@@ -6,10 +6,14 @@ from pydantic import BaseModel, Field
 class BudgetCreate(BaseModel):
     category_id: int
     monthly_limit: Decimal = Field(gt=0)
+    # Envelope account whose balance fills the bar; None = spending only.
+    account_id: int | None = None
 
 
 class BudgetUpdate(BaseModel):
     monthly_limit: Decimal = Field(gt=0)
+    # Left out of the request = keep the current link; null = unlink.
+    account_id: int | None = None
 
 
 class BudgetRead(BaseModel):
@@ -19,6 +23,8 @@ class BudgetRead(BaseModel):
     category_color: str
     category_icon: str | None
     monthly_limit: Decimal
+    account_id: int | None = None
+    account_name: str | None = None
 
 
 class BudgetStatus(BaseModel):
@@ -37,6 +43,12 @@ class BudgetStatus(BaseModel):
     # so "spent 150% of budget" is still visible in the raw value.
     percent: float
     is_over_budget: bool
+    # Envelope budgets only: the linked account and its balance at the end of
+    # the viewed month. The bar fills from this; spent/percent keep their
+    # meaning so the over-budget alert works the same way.
+    account_id: int | None = None
+    account_name: str | None = None
+    account_balance: Decimal | None = None
 
 
 class BudgetStatusResponse(BaseModel):

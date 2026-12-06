@@ -442,10 +442,16 @@ category can have at most one budget).
 | `GET` | `/budgets` | List all budgets. |
 | `GET` | `/budgets/status` | Budgets vs. actual spend for a month. `?year=&month=` (default: current month). |
 | `POST` | `/budgets` | Create a budget. `400` if the category already has one, or isn't an expense category. |
-| `PATCH` | `/budgets/{id}` | Update `monthly_limit`. |
+| `PATCH` | `/budgets/{id}` | Update `monthly_limit` and, if present in the body, `account_id` (`null` unlinks; omitted keeps the link). `404` for an account that isn't yours. |
 | `DELETE` | `/budgets/{id}` | Delete a budget. |
 
-**Create body:** `{"category_id": 4, "monthly_limit": 500}`.
+**Create body:** `{"category_id": 4, "monthly_limit": 500, "account_id": 7}` — `account_id` is optional.
+
+**Envelope budgets.** A budget can be linked to an account (`account_id`). Money moved there by a
+transfer isn't spending, so the spent figure alone would stay at zero; for a linked budget the
+status also returns `account_balance` — the account's balance at the end of the viewed month — and
+the Budget page fills the bar from it. `spent`, `percent` and `is_over_budget` keep their spending
+meaning (the over-budget alert is unchanged). Deleting the account only drops the link.
 
 **`GET /budgets/status` response:**
 
@@ -464,7 +470,10 @@ category can have at most one budget).
       "spent": "612.30",
       "remaining": "-112.30",
       "percent": 122.46,
-      "is_over_budget": true
+      "is_over_budget": true,
+      "account_id": 7,
+      "account_name": "Groceries envelope",
+      "account_balance": "150.00"
     }
   ]
 }

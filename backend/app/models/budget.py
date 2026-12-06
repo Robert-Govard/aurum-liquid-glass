@@ -1,6 +1,8 @@
 """A monthly spending limit for one expense category — compared against
 actual spend for whichever month is being viewed (services/budget_service.py).
-Not month-scoped itself: one limit per category, in effect until changed."""
+Not month-scoped itself: one limit per category, in effect until changed.
+An optional account link turns it into an envelope: the page then fills the
+bar from that account's balance (money set aside), not only from spending."""
 from decimal import Decimal
 
 from sqlalchemy import ForeignKey, Numeric
@@ -19,5 +21,9 @@ class Budget(Base, TimestampMixin):
     )
     monthly_limit: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # Envelope account. SET NULL on delete: losing the account must not take
+    # the user's budget with it.
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
 
     category: Mapped["Category"] = relationship()
+    account: Mapped["Account"] = relationship()

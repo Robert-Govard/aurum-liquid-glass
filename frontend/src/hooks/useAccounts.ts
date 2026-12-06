@@ -19,7 +19,12 @@ export function useUpdateAccount() {
   return useMutation({
     mutationFn: ({ id, input }: { id: number; input: Partial<AccountInput> & { is_archived?: boolean } }) =>
       updateAccount(id, input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["accounts"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      // Envelope budgets show the linked account's name.
+      queryClient.invalidateQueries({ queryKey: ["budgets"] });
+      queryClient.invalidateQueries({ queryKey: ["budget-status"] });
+    },
   });
 }
 
@@ -38,6 +43,8 @@ export function useDeleteAccount() {
       queryClient.invalidateQueries({ queryKey: ["category-spending-report"] });
       queryClient.invalidateQueries({ queryKey: ["category-ranking"] });
       queryClient.invalidateQueries({ queryKey: ["budget-status"] });
+      // The server drops a deleted account's link from envelope budgets.
+      queryClient.invalidateQueries({ queryKey: ["budgets"] });
       queryClient.invalidateQueries({ queryKey: ["financial-alerts"] });
       queryClient.invalidateQueries({ queryKey: ["advice"] });
       queryClient.invalidateQueries({ queryKey: ["cash-flow"] });

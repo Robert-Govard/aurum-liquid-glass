@@ -213,6 +213,8 @@ def _validate_references(payload: BackupPayload) -> None:
     for b in payload.budgets:
         if b.category_id not in category_ids:
             raise HTTPException(400, f"Budget {b.id} references unknown category_id {b.category_id}")
+        if b.account_id is not None and b.account_id not in account_ids:
+            raise HTTPException(400, f"Budget {b.id} references unknown account_id {b.account_id}")
 
     goal_ids = {row.id for row in payload.goals}
     for c in payload.goal_contributions:

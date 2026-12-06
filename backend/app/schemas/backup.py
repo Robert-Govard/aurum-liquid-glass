@@ -168,6 +168,8 @@ class BudgetBackup(BaseModel):
     id: int
     category_id: int
     monthly_limit: Decimal
+    # Missing in backups made before envelope budgets: restored unlinked.
+    account_id: int | None = None
 
 
 class GoalBackup(BaseModel):

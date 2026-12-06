@@ -280,3 +280,29 @@ async def test_backup_without_allocation_sections_still_imports(client: AsyncCli
 
     assert resp.status_code == 200, resp.text
     assert (await client.get("/allocation/profiles")).json() == []
+
+
+async def test_backup_roundtrip_keeps_a_budgets_linked_account(client: AsyncClient, account_id, categories):
+    created = await client.post(
+        "/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100", "account_id": account_id}
+    )
+    assert created.status_code == 201, created.text
+    payload = (await client.get("/backup/export")).json()
+    await client.delete(f"/budgets/{created.json()['id']}")
+
+    resp = await client.post("/backup/import", json=payload)
+
+    assert resp.status_code == 200, resp.text
+    assert [b["account_id"] for b in (await client.get("/budgets")).json()] == [account_id]
+
+
+async def test_old_backup_budget_without_account_still_imports(client: AsyncClient, account_id, categories):
+    await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100"})
+    payload = (await client.get("/backup/export")).json()
+    for budget in payload["budgets"]:
+        budget.pop("account_id", None)
+
+    resp = await client.post("/backup/import", json=payload)
+
+    assert resp.status_code == 200, resp.text
+    assert [b["account_id"] for b in (await client.get("/budgets")).json()] == [None]

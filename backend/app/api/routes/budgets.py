@@ -20,6 +20,8 @@ def _to_read(budget: Budget) -> BudgetRead:
         category_color=budget.category.color,
         category_icon=budget.category.icon,
         monthly_limit=budget.monthly_limit,
+        account_id=budget.account_id,
+        account_name=budget.account.name if budget.account is not None else None,
     )
 
 

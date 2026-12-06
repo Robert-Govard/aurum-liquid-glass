@@ -647,6 +647,14 @@ const ru = {
 
   "turnover.purchase.soldBySale": "Статус задаёт продажа: чтобы его поменять, переведите продажу в «Возврат» или удалите её.",
 
+  "budget.form.accountLabel": "Счёт-конверт",
+  "budget.form.noAccount": "Не привязан (полоска по расходам)",
+  "budget.form.accountHint": "Полоска заполняется остатком на этом счёте.",
+  "budget.envelope.short": "{{account}}: до плана не хватает {{amount}}",
+  "budget.envelope.full": "{{account}}: план собран",
+  "budget.envelope.extra": "{{account}}: сверх плана {{amount}}",
+  "budget.envelope.spent": "потрачено за месяц {{amount}}",
+
   "category.expenseSectionTitle": "Категории расходов",
   "category.incomeSectionTitle": "Категории доходов",
   "category.empty": "Категорий пока нет.",
@@ -1405,6 +1413,14 @@ const en: Record<keyof typeof ru, string> = {
   "transactions.form.turnoverLocked": "Created by «Turnover»: amount, date, account and type are changed there. Here you can change the category, description, note and tags.",
 
   "turnover.purchase.soldBySale": "The status comes from the sale: to change it, mark the sale returned or delete it.",
+
+  "budget.form.accountLabel": "Envelope account",
+  "budget.form.noAccount": "None (bar shows spending)",
+  "budget.form.accountHint": "The bar fills from this account's balance.",
+  "budget.envelope.short": "{{account}}: {{amount}} short of the plan",
+  "budget.envelope.full": "{{account}}: plan reached",
+  "budget.envelope.extra": "{{account}}: {{amount}} above the plan",
+  "budget.envelope.spent": "spent this month {{amount}}",
 
   "category.expenseSectionTitle": "Expense categories",
   "category.incomeSectionTitle": "Income categories",

@@ -40,6 +40,8 @@ export function BudgetPage() {
       category_color: item.category_color,
       category_icon: item.category_icon,
       monthly_limit: item.monthly_limit,
+      account_id: item.account_id,
+      account_name: item.account_name,
     });
     setModalOpen(true);
   }

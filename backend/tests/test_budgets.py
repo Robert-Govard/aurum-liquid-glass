@@ -215,3 +215,114 @@ async def test_user_a_and_b_can_each_budget_their_own_groceries_category(client)
     )
     assert a_resp.status_code == 201
     assert b_resp.status_code == 201
+
+
+# --- Envelope budgets: a budget linked to an account fills from its balance ---
+
+
+async def _envelope(client: AsyncClient, name: str = "Envelope") -> int:
+    resp = await client.post("/accounts", json={"name": name, "type": "savings", "currency": "USD"})
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+async def _fund(client: AsyncClient, source: int, envelope: int, amount: str, date: str) -> None:
+    resp = await client.post(
+        "/transactions",
+        json=txn_payload(source, type="transfer", transfer_account_id=envelope, amount=amount, date=date),
+    )
+    assert resp.status_code == 201, resp.text
+
+
+async def test_budget_linked_to_an_account_reports_its_balance(client: AsyncClient, account_id, categories):
+    """Money moved into an envelope account by a transfer is not an expense,
+    so the spent bar alone stays empty. A linked budget reports the
+    account's balance, which the page fills the bar from."""
+    envelope = await _envelope(client)
+    await _fund(client, account_id, envelope, "300.00", "2026-08-05")
+    category_id = categories["Groceries"]["id"]
+    created = await client.post(
+        "/budgets", json={"category_id": category_id, "monthly_limit": "1000.00", "account_id": envelope}
+    )
+    assert created.status_code == 201, created.text
+    assert (created.json()["account_id"], created.json()["account_name"]) == (envelope, "Envelope")
+
+    item = (await client.get("/budgets/status", params={"year": 2026, "month": 8})).json()["items"][0]
+    assert (item["account_id"], item["account_name"]) == (envelope, "Envelope")
+    assert money(item["account_balance"]) == Decimal("300.00")
+    # Spending keeps its own meaning, so the over-budget alert is unchanged.
+    assert money(item["spent"]) == 0
+    assert item["is_over_budget"] is False
+
+
+async def test_linked_balance_is_taken_at_the_end_of_the_viewed_month(client: AsyncClient, account_id, categories):
+    envelope = await _envelope(client)
+    await _fund(client, account_id, envelope, "300.00", "2026-08-05")
+    await _fund(client, account_id, envelope, "200.00", "2026-09-03")
+    await client.post(
+        "/transactions",
+        json=txn_payload(envelope, amount="50.00", category_id=categories["Groceries"]["id"], date="2026-08-20"),
+    )
+    await client.post(
+        "/budgets",
+        json={"category_id": categories["Groceries"]["id"], "monthly_limit": "1000.00", "account_id": envelope},
+    )
+
+    august = (await client.get("/budgets/status", params={"year": 2026, "month": 8})).json()["items"][0]
+    september = (await client.get("/budgets/status", params={"year": 2026, "month": 9})).json()["items"][0]
+    assert money(august["account_balance"]) == Decimal("250.00")
+    assert money(september["account_balance"]) == Decimal("450.00")
+
+
+async def test_unlinked_budget_has_no_account_balance(client: AsyncClient, categories):
+    await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100.00"})
+    item = (await client.get("/budgets/status", params={"year": 2026, "month": 8})).json()["items"][0]
+    assert (item["account_id"], item["account_name"], item["account_balance"]) == (None, None, None)
+
+
+async def test_patch_links_and_unlinks_an_account_and_keeps_it_when_omitted(client: AsyncClient, categories):
+    envelope = await _envelope(client)
+    budget_id = (
+        await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100.00"})
+    ).json()["id"]
+
+    linked = await client.patch(f"/budgets/{budget_id}", json={"monthly_limit": "100.00", "account_id": envelope})
+    assert linked.json()["account_id"] == envelope
+    # Changing only the limit must not drop the link.
+    kept = await client.patch(f"/budgets/{budget_id}", json={"monthly_limit": "150.00"})
+    assert kept.json()["account_id"] == envelope
+    unlinked = await client.patch(f"/budgets/{budget_id}", json={"monthly_limit": "150.00", "account_id": None})
+    assert unlinked.json()["account_id"] is None
+
+
+async def test_budget_cannot_link_another_users_account(client: AsyncClient, categories):
+    b_tokens = await register_user(client, "budgetacc@example.com")
+    b_account = (
+        await client.post(
+            "/accounts",
+            json={"name": "B", "type": "checking", "currency": "USD"},
+            headers=auth_headers(b_tokens["access_token"]),
+        )
+    ).json()["id"]
+
+    created = await client.post(
+        "/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100.00", "account_id": b_account}
+    )
+    assert created.status_code == 404
+    budget_id = (
+        await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100.00"})
+    ).json()["id"]
+    patched = await client.patch(f"/budgets/{budget_id}", json={"monthly_limit": "100.00", "account_id": b_account})
+    assert patched.status_code == 404
+
+
+async def test_deleting_the_linked_account_keeps_the_budget(client: AsyncClient, categories):
+    envelope = await _envelope(client)
+    await client.post(
+        "/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100.00", "account_id": envelope}
+    )
+    assert (await client.delete(f"/accounts/{envelope}")).status_code == 204
+
+    budgets = (await client.get("/budgets")).json()
+    assert len(budgets) == 1
+    assert budgets[0]["account_id"] is None

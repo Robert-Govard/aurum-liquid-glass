@@ -3,6 +3,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { useAccounts } from "@/hooks/useAccounts";
 import { useCategories } from "@/hooks/useCategories";
 import { useCreateBudget, useUpdateBudget } from "@/hooks/useBudgets";
 import { useTranslation } from "@/lib/i18n";
@@ -21,11 +22,14 @@ interface BudgetFormModalProps {
 export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: BudgetFormModalProps) {
   const { t, language } = useTranslation();
   const { data: categories } = useCategories();
+  const { data: accounts } = useAccounts();
   const createBudget = useCreateBudget();
   const updateBudget = useUpdateBudget();
 
   const [categoryId, setCategoryId] = useState("");
   const [monthlyLimit, setMonthlyLimit] = useState("");
+  // "" = no envelope account: the bar shows spending only.
+  const [accountId, setAccountId] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const availableCategories = (categories ?? [])
@@ -37,9 +41,11 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
     if (budget) {
       setCategoryId(String(budget.category_id));
       setMonthlyLimit(budget.monthly_limit);
+      setAccountId(budget.account_id != null ? String(budget.account_id) : "");
     } else {
       setCategoryId(availableCategories[0] ? String(availableCategories[0].id) : "");
       setMonthlyLimit("");
+      setAccountId("");
     }
     setError(null);
     // availableCategories is derived from `categories`, not a stable dep — only re-run on open/budget change.
@@ -52,11 +58,19 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
     event.preventDefault();
     setError(null);
 
+    const linkedAccount = accountId ? Number(accountId) : null;
     try {
       if (budget) {
-        await updateBudget.mutateAsync({ id: budget.id, monthlyLimit });
+        await updateBudget.mutateAsync({
+          id: budget.id,
+          input: { monthly_limit: monthlyLimit, account_id: linkedAccount },
+        });
       } else {
-        await createBudget.mutateAsync({ category_id: Number(categoryId), monthly_limit: monthlyLimit });
+        await createBudget.mutateAsync({
+          category_id: Number(categoryId),
+          monthly_limit: monthlyLimit,
+          account_id: linkedAccount,
+        });
       }
       onClose();
     } catch {
@@ -95,6 +109,19 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
             value={monthlyLimit}
             onChange={(event) => setMonthlyLimit(event.target.value)}
           />
+        </div>
+
+        <div>
+          <Label htmlFor="budget-account">{t("budget.form.accountLabel")}</Label>
+          <Select id="budget-account" value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+            <option value="">{t("budget.form.noAccount")}</option>
+            {(accounts ?? []).map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 text-xs text-text-muted">{t("budget.form.accountHint")}</p>
         </div>
 
         {error && <p className="text-sm text-danger">{error}</p>}

@@ -403,11 +403,20 @@ export interface Budget {
   category_color: string;
   category_icon: string | null;
   monthly_limit: string;
+  /** Envelope account whose balance fills the bar; null = spending only. */
+  account_id: number | null;
+  account_name: string | null;
 }
 
 export interface BudgetInput {
   category_id: number;
   monthly_limit: string;
+  account_id?: number | null;
+}
+
+export interface BudgetUpdateInput {
+  monthly_limit: string;
+  account_id: number | null;
 }
 
 export interface BudgetStatus {
@@ -421,6 +430,11 @@ export interface BudgetStatus {
   remaining: string;
   percent: number;
   is_over_budget: boolean;
+  /** Envelope budgets only: the linked account and its balance at the end
+   * of the viewed month. The bar fills from the balance when it is set. */
+  account_id: number | null;
+  account_name: string | null;
+  account_balance: string | null;
 }
 
 export interface BudgetStatusResponse {

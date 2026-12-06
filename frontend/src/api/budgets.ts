@@ -1,5 +1,5 @@
 import { api } from "@/api/client";
-import type { Budget, BudgetInput, BudgetStatusResponse } from "@/types";
+import type { Budget, BudgetInput, BudgetStatusResponse, BudgetUpdateInput } from "@/types";
 
 export function fetchBudgets() {
   return api.get<Budget[]>("/budgets");
@@ -13,8 +13,8 @@ export function createBudget(input: BudgetInput) {
   return api.post<Budget>("/budgets", input);
 }
 
-export function updateBudget(id: number, monthlyLimit: string) {
-  return api.patch<Budget>(`/budgets/${id}`, { monthly_limit: monthlyLimit });
+export function updateBudget(id: number, input: BudgetUpdateInput) {
+  return api.patch<Budget>(`/budgets/${id}`, input);
 }
 
 export function deleteBudget(id: number) {

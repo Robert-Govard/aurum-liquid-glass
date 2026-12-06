@@ -1,17 +1,20 @@
 """Monthly category budgets: CRUD for the limits themselves, plus
 get_budget_status(), which compares each limit against actual spend for a
 given month — the data behind the Budget page's progress bars and the
-budget_exceeded proactive alert (services/insights_service.py)."""
+budget_exceeded proactive alert (services/insights_service.py). A budget
+linked to an envelope account also reports that account's balance at the end
+of the month, which the page fills the bar from."""
 import calendar
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.enums import CategoryKind, TransactionType
@@ -19,12 +22,50 @@ from app.models.transaction import Transaction, TransactionSplit
 from app.schemas.budget import BudgetCreate, BudgetStatus, BudgetStatusResponse, BudgetUpdate
 from app.services.scoped import get_owned_or_404, scoped
 
-_EAGER = (selectinload(Budget.category),)
+_EAGER = (selectinload(Budget.category), selectinload(Budget.account))
 
 
 def _month_bounds(year: int, month: int) -> tuple[date, date]:
     last_day = calendar.monthrange(year, month)[1]
     return date(year, month, 1), date(year, month, last_day)
+
+
+async def _check_account(session: AsyncSession, account_id: int | None, user_id: int) -> None:
+    """404 for an account that is missing or belongs to someone else."""
+    if account_id is not None:
+        await get_owned_or_404(session, Account, account_id, user_id, detail="Account not found")
+
+
+async def _balances_at(session: AsyncSession, account_ids: set[int], end: date) -> dict[int, Decimal]:
+    """Balance of each account at the end of `end`'s day, with the same rules
+    as account_service: income adds, expense subtracts, a transfer moves the
+    amount from its source to its destination."""
+    if not account_ids:
+        return {}
+    signed = case(
+        (Transaction.type == TransactionType.INCOME, Transaction.amount),
+        else_=-Transaction.amount,
+    )
+    outgoing = (
+        select(Transaction.account_id, func.coalesce(func.sum(signed), 0))
+        .where(Transaction.account_id.in_(account_ids), Transaction.date <= end)
+        .group_by(Transaction.account_id)
+    )
+    incoming = (
+        select(Transaction.transfer_account_id, func.coalesce(func.sum(Transaction.amount), 0))
+        .where(
+            Transaction.type == TransactionType.TRANSFER,
+            Transaction.transfer_account_id.in_(account_ids),
+            Transaction.date <= end,
+        )
+        .group_by(Transaction.transfer_account_id)
+    )
+    balances: dict[int, Decimal] = {account_id: Decimal("0") for account_id in account_ids}
+    for account_id, amount in (await session.execute(outgoing)).all():
+        balances[account_id] += amount
+    for account_id, amount in (await session.execute(incoming)).all():
+        balances[account_id] += amount
+    return balances
 
 
 async def list_budgets(session: AsyncSession, user_id: int) -> list[Budget]:
@@ -41,8 +82,14 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
     existing = await session.execute(select(Budget).where(Budget.category_id == payload.category_id))
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status_code=400, detail=f"'{category.name}' already has a budget")
+    await _check_account(session, payload.account_id, user_id)
 
-    budget = Budget(category_id=payload.category_id, monthly_limit=payload.monthly_limit, user_id=user_id)
+    budget = Budget(
+        category_id=payload.category_id,
+        monthly_limit=payload.monthly_limit,
+        account_id=payload.account_id,
+        user_id=user_id,
+    )
     session.add(budget)
     await session.commit()
     refreshed = await session.execute(select(Budget).options(*_EAGER).where(Budget.id == budget.id))
@@ -52,6 +99,11 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
 async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUpdate, user_id: int) -> Budget:
     budget = await get_owned_or_404(session, Budget, budget_id, user_id, detail="Budget not found")
     budget.monthly_limit = payload.monthly_limit
+    # Only touch the link when the request names it: a client that edits
+    # just the limit must not silently unlink the envelope account.
+    if "account_id" in payload.model_fields_set:
+        await _check_account(session, payload.account_id, user_id)
+        budget.account_id = payload.account_id
     await session.commit()
     refreshed = await session.execute(select(Budget).options(*_EAGER).where(Budget.id == budget_id))
     return refreshed.scalar_one()
@@ -119,6 +171,8 @@ async def get_budget_status(session: AsyncSession, year: int, month: int, user_i
     for category_id, amount in (await session.execute(split_stmt)).all():
         spent_by_category[category_id] += amount
 
+    balances = await _balances_at(session, {b.account_id for b in budgets if b.account_id is not None}, end)
+
     items = []
     for budget in budgets:
         spent = spent_by_category.get(budget.category_id, Decimal("0")) + sum(
@@ -138,6 +192,9 @@ async def get_budget_status(session: AsyncSession, year: int, month: int, user_i
                 remaining=budget.monthly_limit - spent,
                 percent=percent,
                 is_over_budget=spent > budget.monthly_limit,
+                account_id=budget.account_id,
+                account_name=budget.account.name if budget.account is not None else None,
+                account_balance=balances.get(budget.account_id) if budget.account_id is not None else None,
             )
         )
 

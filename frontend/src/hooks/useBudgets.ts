@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createBudget, deleteBudget, fetchBudgetStatus, fetchBudgets, updateBudget } from "@/api/budgets";
-import type { BudgetInput } from "@/types";
+import type { BudgetInput, BudgetUpdateInput } from "@/types";
 
 function useInvalidateBudgets() {
   const queryClient = useQueryClient();
@@ -30,7 +30,7 @@ export function useCreateBudget() {
 export function useUpdateBudget() {
   const invalidate = useInvalidateBudgets();
   return useMutation({
-    mutationFn: ({ id, monthlyLimit }: { id: number; monthlyLimit: string }) => updateBudget(id, monthlyLimit),
+    mutationFn: ({ id, input }: { id: number; input: BudgetUpdateInput }) => updateBudget(id, input),
     onSuccess: invalidate,
   });
 }

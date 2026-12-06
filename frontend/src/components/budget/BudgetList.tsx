@@ -5,6 +5,55 @@ import { useTranslation } from "@/lib/i18n";
 import { translateCategoryName } from "@/lib/categoryLabels";
 import type { BudgetStatus } from "@/types";
 
+interface BudgetBar {
+  /** Amount shown before "/ limit". */
+  value: number;
+  /** Raw percent of the limit (can exceed 100 or be negative). */
+  percent: number;
+  color: string;
+  note: string;
+  noteColor: string;
+}
+
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+/** Spending budget: the bar fills as money is spent; red once over. */
+function spendingBar(item: BudgetStatus, t: Translate): BudgetBar {
+  const spent = Number(item.spent);
+  const limit = Number(item.monthly_limit);
+  return {
+    value: spent,
+    percent: item.percent,
+    color: item.is_over_budget ? "var(--danger)" : "var(--success)",
+    note: item.is_over_budget
+      ? t("budget.overBy", { amount: formatCurrency(spent - limit) })
+      : t("budget.remaining", { amount: formatCurrency(limit - spent) }),
+    noteColor: item.is_over_budget ? "var(--danger)" : "var(--text-muted)",
+  };
+}
+
+/** Envelope budget: the bar fills from the linked account's balance, so it
+ * shows how much of the monthly plan is actually sitting on the account. */
+function envelopeBar(item: BudgetStatus, balance: number, t: Translate): BudgetBar {
+  const limit = Number(item.monthly_limit);
+  const spent = Number(item.spent);
+  const account = item.account_name ?? "";
+  const status =
+    balance < limit
+      ? t("budget.envelope.short", { account, amount: formatCurrency(limit - balance) })
+      : balance > limit
+        ? t("budget.envelope.extra", { account, amount: formatCurrency(balance - limit) })
+        : t("budget.envelope.full", { account });
+  const spentNote = spent > 0 ? ` · ${t("budget.envelope.spent", { amount: formatCurrency(spent) })}` : "";
+  return {
+    value: balance,
+    percent: limit ? (balance / limit) * 100 : 0,
+    color: balance < 0 ? "var(--danger)" : "var(--success)",
+    note: status + spentNote,
+    noteColor: balance < 0 ? "var(--danger)" : "var(--text-muted)",
+  };
+}
+
 interface BudgetListProps {
   items: BudgetStatus[];
   onEdit: (item: BudgetStatus) => void;
@@ -22,10 +71,11 @@ export function BudgetList({ items, onEdit, onDelete }: BudgetListProps) {
     <ul className="divide-y divide-gridline">
       {items.map((item) => {
         const Icon = getCategoryIcon(item.category_icon);
-        const spent = Number(item.spent);
         const limit = Number(item.monthly_limit);
-        const barColor = item.is_over_budget ? "var(--danger)" : "var(--success)";
-        const fillPercent = Math.min(100, item.percent);
+        const bar =
+          item.account_balance != null ? envelopeBar(item, Number(item.account_balance), t) : spendingBar(item, t);
+        const barColor = bar.color;
+        const fillPercent = Math.max(0, Math.min(100, bar.percent));
 
         return (
           <li key={item.budget_id} className="py-3">
@@ -40,7 +90,7 @@ export function BudgetList({ items, onEdit, onDelete }: BudgetListProps) {
                 {translateCategoryName(item.category_name)}
               </span>
               <span className="shrink-0 text-sm tabular-nums text-text-primary">
-                {formatCurrency(spent)} <span className="text-text-muted">/ {formatCurrency(limit)}</span>
+                {formatCurrency(bar.value)} <span className="text-text-muted">/ {formatCurrency(limit)}</span>
               </span>
               <span className="flex shrink-0 gap-1">
                 <button
@@ -69,13 +119,11 @@ export function BudgetList({ items, onEdit, onDelete }: BudgetListProps) {
                 />
               </span>
               <span className="w-10 shrink-0 text-right text-xs tabular-nums text-text-muted">
-                {item.percent.toFixed(0)}%
+                {bar.percent.toFixed(0)}%
               </span>
             </div>
-            <p className="mt-1 pl-12 text-xs" style={{ color: item.is_over_budget ? "var(--danger)" : "var(--text-muted)" }}>
-              {item.is_over_budget
-                ? t("budget.overBy", { amount: formatCurrency(spent - limit) })
-                : t("budget.remaining", { amount: formatCurrency(limit - spent) })}
+            <p className="mt-1 pl-12 text-xs" style={{ color: bar.noteColor }}>
+              {bar.note}
             </p>
           </li>
         );
