@@ -4,11 +4,29 @@ from datetime import date as date_
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import PurchaseStatus, SaleStatus
 
 _Money = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+
+# A web address with a host and no spaces. Only http(s): anything else
+# (javascript:, data:, ...) could run code when the link is opened.
+_WEB_URL = re.compile(r"^https?://[^\s/?#]+[^\s]*$", re.IGNORECASE)
+
+
+def clean_supplier_url(value: str | None) -> str | None:
+    """Trims the link; an empty one means "no link"."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if len(value) > 500 or not _WEB_URL.match(value):
+        raise ValueError("Enter a web address that starts with http:// or https://")
+    return value
 
 
 class TurnoverSettingsRead(BaseModel):
@@ -98,6 +116,13 @@ class PurchaseInput(BaseModel):
     refund_date: date_ | None = None
     notes: str | None = None
     size: str | None = Field(default=None, max_length=20)
+    quantity: int = Field(default=1, ge=1, le=100000)
+    supplier_url: str | None = None
+
+    @field_validator("supplier_url")
+    @classmethod
+    def _clean_url(cls, value: str | None) -> str | None:
+        return clean_supplier_url(value)
 
 
 class PurchaseUpdate(BaseModel):
@@ -120,6 +145,13 @@ class PurchaseUpdate(BaseModel):
     refund_date: date_ | None = None
     notes: str | None = None
     size: str | None = Field(default=None, max_length=20)
+    quantity: int | None = Field(default=None, ge=1, le=100000)
+    supplier_url: str | None = None
+
+    @field_validator("supplier_url")
+    @classmethod
+    def _clean_url(cls, value: str | None) -> str | None:
+        return clean_supplier_url(value)
 
 
 class PurchaseRead(BaseModel):
@@ -148,6 +180,8 @@ class PurchaseRead(BaseModel):
     refund_transaction_id: int | None
     has_sale: bool
     size: str | None = None
+    quantity: int = 1
+    supplier_url: str | None = None
     product_is_clothing: bool = False
     # Oldest first; each image is served by GET /turnover/photos/{id}.
     photo_ids: list[int] = []

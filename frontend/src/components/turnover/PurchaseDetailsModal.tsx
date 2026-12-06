@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ImagePlus, ImageOff, Pencil, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, ImagePlus, ImageOff, Pencil, Trash2 } from "lucide-react";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -7,6 +7,7 @@ import { PurchaseStatusBadge } from "@/components/turnover/PurchaseStatusBadge";
 import { useAddTurnoverPhotos, useDeleteTurnoverPhoto, useTurnoverPhoto } from "@/hooks/useTurnover";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { isWebUrl, linkLabel } from "@/lib/webUrl";
 import type { TurnoverPurchase } from "@/types";
 
 /** Same cap as the server (turnover_photo_service.MAX_PHOTOS_PER_UNIT). */
@@ -41,7 +42,7 @@ interface Props {
   onEdit: (purchase: TurnoverPurchase) => void;
 }
 
-/** Unit card: photos, name, size (clothing only) and comment. */
+/** Unit card: photos, name, quantity, supplier, size (clothing only) and comment. */
 export function PurchaseDetailsModal({ purchase, onClose, onEdit }: Props) {
   const { t } = useTranslation();
   const addPhotos = useAddTurnoverPhotos();
@@ -184,6 +185,32 @@ export function PurchaseDetailsModal({ purchase, onClose, onEdit }: Props) {
               <dt className="w-28 shrink-0 text-text-muted">{t("turnover.details.name")}</dt>
               <dd className="min-w-0 break-words text-text-primary">{purchase.product_name}</dd>
             </div>
+            <div className="flex gap-3 px-3 py-2">
+              <dt className="w-28 shrink-0 text-text-muted">{t("turnover.purchase.quantity")}</dt>
+              <dd className="min-w-0 text-text-primary">{t("turnover.details.pieces", { count: purchase.quantity })}</dd>
+            </div>
+            {(purchase.seller || isWebUrl(purchase.supplier_url)) && (
+              <div className="flex items-center gap-3 px-3 py-2">
+                <dt className="w-28 shrink-0 text-text-muted">{t("turnover.details.supplier")}</dt>
+                <dd className="flex min-w-0 flex-wrap items-center gap-2 text-text-primary">
+                  {purchase.seller && <span className="break-words">{purchase.seller}</span>}
+                  {/* Only http(s) links reach here (checked on save and again
+                      now); the full address shows on hover, the chip shows the site. */}
+                  {isWebUrl(purchase.supplier_url) && (
+                    <a
+                      href={purchase.supplier_url}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      title={purchase.supplier_url}
+                      className="inline-flex max-w-full items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-text-primary hover:bg-gridline"
+                    >
+                      <span className="truncate">{linkLabel(purchase.supplier_url)}</span>
+                      <ExternalLink size={12} className="shrink-0 text-text-muted" aria-hidden />
+                    </a>
+                  )}
+                </dd>
+              </div>
+            )}
             {purchase.product_is_clothing && (
               <div className="flex gap-3 px-3 py-2">
                 <dt className="w-28 shrink-0 text-text-muted">{t("turnover.purchase.size")}</dt>

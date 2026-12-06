@@ -104,6 +104,11 @@ class TurnoverPurchase(Base, TimestampMixin):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Clothing size as the seller wrote it (M, 48, 42.5, ...).
     size: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Informational only (e.g. a lot of 3 pairs): stock and stats still count
+    # one row as one unit.
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    # Where the unit was bought (a listing or shop page); http(s) only.
+    supplier_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     payment_transaction_id: Mapped[int | None] = mapped_column(
         ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
     )

@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
 import { PURCHASE_STATUSES, fmtMoney, todayIso, toNullable } from "@/components/turnover/turnoverFormat";
 import { useSaveTurnoverPurchase, useTurnoverProducts, useTurnoverSettings } from "@/hooks/useTurnover";
+import { isWebUrl, normalizeWebUrl } from "@/lib/webUrl";
 import { useTranslation, type TranslationKey } from "@/lib/i18n";
 import type { PurchaseStatus, TurnoverPurchase, TurnoverPurchaseInput } from "@/types";
 
@@ -34,6 +35,8 @@ interface FormState {
   refund_date: string;
   notes: string;
   size: string;
+  quantity: string;
+  supplier_url: string;
 }
 
 const EMPTY: FormState = {
@@ -54,6 +57,8 @@ const EMPTY: FormState = {
   refund_date: "",
   notes: "",
   size: "",
+  quantity: "1",
+  supplier_url: "",
 };
 
 function fromPurchase(p: TurnoverPurchase): FormState {
@@ -75,6 +80,8 @@ function fromPurchase(p: TurnoverPurchase): FormState {
     refund_date: p.refund_date ?? "",
     notes: p.notes ?? "",
     size: p.size ?? "",
+    quantity: String(p.quantity),
+    supplier_url: p.supplier_url ?? "",
   };
 }
 
@@ -97,6 +104,8 @@ function toInput(form: FormState): TurnoverPurchaseInput {
     refund_date: toNullable(form.refund_date),
     notes: toNullable(form.notes),
     size: toNullable(form.size),
+    quantity: Math.max(1, Math.floor(Number(form.quantity)) || 1),
+    supplier_url: normalizeWebUrl(form.supplier_url),
   };
 }
 
@@ -146,8 +155,14 @@ export function PurchaseFormModal({ open, onClose, purchase }: Props) {
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    const input = toInput(form);
+    // Say what is wrong with the link here rather than as a generic save error.
+    if (input.supplier_url !== null && !isWebUrl(input.supplier_url)) {
+      setError(t("turnover.purchase.badSupplierUrl"));
+      return;
+    }
     try {
-      await save.mutateAsync({ id: purchase?.id ?? null, input: toInput(form) });
+      await save.mutateAsync({ id: purchase?.id ?? null, input });
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -223,6 +238,33 @@ export function PurchaseFormModal({ open, onClose, purchase }: Props) {
             <div>
               <Label htmlFor="pu-seller">{t("turnover.purchase.seller")}</Label>
               <Input id="pu-seller" value={form.seller} onChange={(e) => set("seller", e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="pu-quantity">{t("turnover.purchase.quantity")}</Label>
+              <Input
+                id="pu-quantity"
+                type="number"
+                min="1"
+                step="1"
+                inputMode="numeric"
+                value={form.quantity}
+                onChange={(e) => set("quantity", e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <Label htmlFor="pu-supplier-url">{t("turnover.purchase.supplierUrl")}</Label>
+              <Input
+                id="pu-supplier-url"
+                type="text"
+                inputMode="url"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={500}
+                placeholder="https://"
+                value={form.supplier_url}
+                onChange={(e) => set("supplier_url", e.target.value)}
+              />
             </div>
             {isClothing && (
               <div>

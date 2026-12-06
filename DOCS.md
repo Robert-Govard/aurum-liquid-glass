@@ -592,9 +592,12 @@ size. The product's `next_unit_code` (e.g. `"WID-003"`) is the next free unit ID
   "ordered_date": "2026-09-01", "paid_date": "2026-09-02",
   "cost": 1000, "delivery_cost": 100, "extra_cost": 0,
   "paid_earlier": false, "write_off_date": null, "refund_amount": null, "refund_date": null,
-  "notes": null, "size": null
+  "notes": null, "size": null, "quantity": 1, "supplier_url": "https://shop.example.com/item/42"
 }
 ```
+
+`quantity` (default `1`) is informational: stock and statistics still count one row as one unit.
+`supplier_url` must be an `http://` or `https://` address (`422` otherwise); an empty string clears it.
 
 A purchase also returns `size` (clothing only), `product_is_clothing` and `photo_ids` (oldest first).
 

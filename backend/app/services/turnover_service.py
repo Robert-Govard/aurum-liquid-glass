@@ -340,7 +340,7 @@ async def update_purchase(
     purchase = await get_purchase(session, purchase_id, user_id)
     updates = payload.model_dump(exclude_unset=True)
     # Columns that can't be NULL keep their value when sent as null.
-    for field in ("product_id", "unit_code", "cost", "delivery_cost", "extra_cost", "status", "paid_earlier"):
+    for field in ("product_id", "unit_code", "cost", "delivery_cost", "extra_cost", "status", "paid_earlier", "quantity"):
         if field in updates and updates[field] is None:
             del updates[field]
     if "product_id" in updates:

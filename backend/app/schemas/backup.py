@@ -302,6 +302,8 @@ class TurnoverPurchaseBackup(BaseModel):
     payment_transaction_id: int | None
     refund_transaction_id: int | None
     size: str | None = None
+    quantity: int = 1
+    supplier_url: str | None = None
 
 
 class TurnoverPhotoBackup(BaseModel):

@@ -96,6 +96,7 @@ export function TurnoverPurchasesPage() {
                         </span>
                       )}
                       {p.size ? ` · ${p.size}` : ""}
+                      {p.quantity > 1 ? ` · ×${p.quantity}` : ""}
                       {p.seller ? ` · ${p.seller}` : ""}
                       {p.paid_date ? ` · ${t("turnover.purchase.paidOn", { date: formatTransactionDate(p.paid_date, true) })}` : ""}
                       {p.paid_earlier ? ` · ${t("turnover.purchase.paidEarlierShort")}` : ""}

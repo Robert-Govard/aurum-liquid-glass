@@ -140,3 +140,57 @@ async def test_backup_without_photos_section_still_imports(client):
     resp = await client.post("/backup/import", json=payload)
 
     assert resp.status_code == 200, resp.text
+
+
+# --- Quantity and supplier link (informational; one row is still one unit) ---
+
+
+async def test_quantity_defaults_to_one_and_supplier_link_is_kept(client):
+    product = await _product(client)
+    plain = await _purchase(client, product["id"])
+    assert (plain["quantity"], plain["supplier_url"]) == (1, None)
+
+    linked = await _purchase(
+        client, product["id"], unit_code="HOD-002", quantity=3, supplier_url="  https://shop.example.com/item/42?ref=x  "
+    )
+    assert (linked["quantity"], linked["supplier_url"]) == (3, "https://shop.example.com/item/42?ref=x")
+
+    cleared = await client.patch(f"/turnover/purchases/{linked['id']}", json={"supplier_url": ""})
+    assert cleared.json()["supplier_url"] is None
+
+
+async def test_supplier_link_must_be_a_web_address(client):
+    product = await _product(client)
+    for bad in ("javascript:alert(1)", "ftp://shop.example.com", "shop example.com", "https://"):
+        resp = await client.post(
+            "/turnover/purchases",
+            json={"product_id": product["id"], "unit_code": "HOD-009", "cost": "1", "supplier_url": bad},
+        )
+        assert resp.status_code == 422, bad
+
+
+async def test_quantity_must_be_positive(client):
+    product = await _product(client)
+    resp = await client.post(
+        "/turnover/purchases", json={"product_id": product["id"], "unit_code": "HOD-009", "cost": "1", "quantity": 0}
+    )
+    assert resp.status_code == 422
+
+
+async def test_quantity_does_not_change_stock_counts(client):
+    product = await _product(client)
+    await _purchase(client, product["id"], quantity=5)
+    stats = (await client.get("/turnover/products")).json()[0]
+    assert stats["in_stock"] == 1
+
+
+async def test_backup_roundtrip_keeps_quantity_and_supplier_link(client):
+    product = await _product(client)
+    await _purchase(client, product["id"], quantity=2, supplier_url="https://shop.example.com/a")
+    payload = (await client.get("/backup/export")).json()
+
+    resp = await client.post("/backup/import", json=payload)
+
+    assert resp.status_code == 200, resp.text
+    restored = (await client.get("/turnover/purchases")).json()[0]
+    assert (restored["quantity"], restored["supplier_url"]) == (2, "https://shop.example.com/a")

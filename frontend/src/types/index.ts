@@ -771,6 +771,10 @@ export interface TurnoverPurchase {
   has_sale: boolean;
   /** Clothing size; only meaningful when product_is_clothing. */
   size: string | null;
+  /** Informational: stock and stats still count one row as one unit. */
+  quantity: number;
+  /** Where the unit was bought; http(s) only. */
+  supplier_url: string | null;
   product_is_clothing: boolean;
   /** Oldest first; each image comes from GET /turnover/photos/{id}. */
   photo_ids: number[];

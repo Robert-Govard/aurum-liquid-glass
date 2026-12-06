@@ -672,6 +672,12 @@ const ru = {
   "turnover.details.prev": "Предыдущее фото",
   "turnover.details.next": "Следующее фото",
 
+  "turnover.purchase.quantity": "Количество, шт",
+  "turnover.purchase.supplierUrl": "Ссылка на поставщика",
+  "turnover.purchase.badSupplierUrl": "Ссылка должна быть адресом сайта, например https://shop.example.com/item",
+  "turnover.details.supplier": "Поставщик",
+  "turnover.details.pieces": "{{count}} шт",
+
   "category.expenseSectionTitle": "Категории расходов",
   "category.incomeSectionTitle": "Категории доходов",
   "category.empty": "Категорий пока нет.",
@@ -1455,6 +1461,12 @@ const en: Record<keyof typeof ru, string> = {
   "turnover.details.confirmDeletePhoto": "Delete this photo?",
   "turnover.details.prev": "Previous photo",
   "turnover.details.next": "Next photo",
+
+  "turnover.purchase.quantity": "Quantity, pcs",
+  "turnover.purchase.supplierUrl": "Supplier link",
+  "turnover.purchase.badSupplierUrl": "The link must be a web address, e.g. https://shop.example.com/item",
+  "turnover.details.supplier": "Supplier",
+  "turnover.details.pieces": "{{count}} pcs",
 
   "category.expenseSectionTitle": "Expense categories",
   "category.incomeSectionTitle": "Income categories",
