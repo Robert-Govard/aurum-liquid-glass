@@ -450,7 +450,8 @@ category can have at most one budget).
 **Envelope budgets.** A budget can be linked to an account (`account_id`). Money moved there by a
 transfer isn't spending, so the spent figure alone would stay at zero; for a linked budget the
 status also returns `account_balance` — the account's balance at the end of the viewed month — and
-the Budget page fills the bar from it. `spent`, `percent` and `is_over_budget` keep their spending
+the Budget page fills the bar from `spent + account_balance` (what the month's plan is covered by:
+money already spent in the category plus money still on the account). `spent`, `percent` and `is_over_budget` keep their spending
 meaning (the over-budget alert is unchanged). Deleting the account only drops the link.
 
 **`GET /budgets/status` response:**

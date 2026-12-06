@@ -5,15 +5,23 @@ import { useTranslation } from "@/lib/i18n";
 import { translateCategoryName } from "@/lib/categoryLabels";
 import type { BudgetStatus } from "@/types";
 
+/** One coloured piece of the bar; width is in % of the whole bar. */
+interface BarSegment {
+  width: number;
+  color: string;
+}
+
 interface BudgetBar {
   /** Amount shown before "/ limit". */
   value: number;
   /** Raw percent of the limit (can exceed 100 or be negative). */
   percent: number;
-  color: string;
+  segments: BarSegment[];
   note: string;
   noteColor: string;
 }
+
+const clampWidth = (value: number) => Math.max(0, Math.min(100, value));
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
@@ -24,7 +32,7 @@ function spendingBar(item: BudgetStatus, t: Translate): BudgetBar {
   return {
     value: spent,
     percent: item.percent,
-    color: item.is_over_budget ? "var(--danger)" : "var(--success)",
+    segments: [{ width: clampWidth(item.percent), color: item.is_over_budget ? "var(--danger)" : "var(--success)" }],
     note: item.is_over_budget
       ? t("budget.overBy", { amount: formatCurrency(spent - limit) })
       : t("budget.remaining", { amount: formatCurrency(limit - spent) }),
@@ -32,24 +40,39 @@ function spendingBar(item: BudgetStatus, t: Translate): BudgetBar {
   };
 }
 
-/** Envelope budget: the bar fills from the linked account's balance, so it
- * shows how much of the monthly plan is actually sitting on the account. */
+/** Envelope budget: the plan counts as covered by what was already spent in
+ * the category this month plus what still sits on the linked account. The
+ * bar shows both parts: grey = spent, green = still on the account. Past the
+ * plan the parts are scaled to the total so the bar stays full but keeps
+ * their proportions. */
 function envelopeBar(item: BudgetStatus, balance: number, t: Translate): BudgetBar {
   const limit = Number(item.monthly_limit);
   const spent = Number(item.spent);
-  const account = item.account_name ?? "";
+  const available = Math.max(0, balance);
+  const covered = spent + balance;
+  const scale = Math.max(limit, spent + available);
   const status =
-    balance < limit
-      ? t("budget.envelope.short", { account, amount: formatCurrency(limit - balance) })
-      : balance > limit
-        ? t("budget.envelope.extra", { account, amount: formatCurrency(balance - limit) })
-        : t("budget.envelope.full", { account });
-  const spentNote = spent > 0 ? ` · ${t("budget.envelope.spent", { amount: formatCurrency(spent) })}` : "";
+    covered < limit
+      ? t("budget.envelope.short", { amount: formatCurrency(limit - covered) })
+      : covered > limit
+        ? t("budget.envelope.extra", { amount: formatCurrency(covered - limit) })
+        : t("budget.envelope.full");
+  const parts = [
+    t("budget.envelope.spent", { amount: formatCurrency(spent) }),
+    t("budget.envelope.onAccount", { account: item.account_name ?? "", amount: formatCurrency(balance) }),
+    status,
+  ];
   return {
-    value: balance,
-    percent: limit ? (balance / limit) * 100 : 0,
-    color: balance < 0 ? "var(--danger)" : "var(--success)",
-    note: status + spentNote,
+    value: covered,
+    percent: limit ? (covered / limit) * 100 : 0,
+    segments: scale
+      ? [
+          { width: clampWidth((spent / scale) * 100), color: "var(--text-muted)" },
+          { width: clampWidth((available / scale) * 100), color: "var(--success)" },
+        ]
+      : [],
+    note: parts.join(" · "),
+    // A negative balance means the account is overdrawn: worth a red note.
     noteColor: balance < 0 ? "var(--danger)" : "var(--text-muted)",
   };
 }
@@ -74,8 +97,6 @@ export function BudgetList({ items, onEdit, onDelete }: BudgetListProps) {
         const limit = Number(item.monthly_limit);
         const bar =
           item.account_balance != null ? envelopeBar(item, Number(item.account_balance), t) : spendingBar(item, t);
-        const barColor = bar.color;
-        const fillPercent = Math.max(0, Math.min(100, bar.percent));
 
         return (
           <li key={item.budget_id} className="py-3">
@@ -112,11 +133,14 @@ export function BudgetList({ items, onEdit, onDelete }: BudgetListProps) {
               </span>
             </div>
             <div className="mt-2 flex items-center gap-2 pl-12">
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
-                <span
-                  className="block h-full rounded-full"
-                  style={{ width: `${fillPercent}%`, backgroundColor: barColor }}
-                />
+              <span className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                {bar.segments.map((segment, index) => (
+                  <span
+                    key={index}
+                    className="block h-full first:rounded-l-full last:rounded-r-full"
+                    style={{ width: `${segment.width}%`, backgroundColor: segment.color }}
+                  />
+                ))}
               </span>
               <span className="w-10 shrink-0 text-right text-xs tabular-nums text-text-muted">
                 {bar.percent.toFixed(0)}%
