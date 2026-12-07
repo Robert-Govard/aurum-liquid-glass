@@ -326,3 +326,118 @@ async def test_deleting_the_linked_account_keeps_the_budget(client: AsyncClient,
     budgets = (await client.get("/budgets")).json()
     assert len(budgets) == 1
     assert budgets[0]["account_id"] is None
+
+
+# --- Income-based budgets: percent of AppSettings.monthly_income ---------------
+
+
+async def _set_income(client: AsyncClient, value, headers=None):
+    resp = await client.patch("/settings", json={"monthly_income": value}, headers=headers)
+    assert resp.status_code == 200, resp.text
+    return resp
+
+
+async def test_percent_budget_limit_follows_income(client: AsyncClient, categories):
+    await _set_income(client, "10000.00")
+    created = await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "25"})
+    assert created.status_code == 201, created.text
+    assert money(created.json()["monthly_limit"]) == Decimal("2500.00")
+    assert money(created.json()["percent"]) == Decimal("25")
+
+    await _set_income(client, "30000.00")
+
+    assert money((await client.get("/budgets")).json()[0]["monthly_limit"]) == Decimal("7500.00")
+
+
+async def test_percent_budget_requires_income(client: AsyncClient, categories):
+    resp = await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "10"})
+    assert resp.status_code == 400
+
+
+async def test_budget_requires_limit_or_percent(client: AsyncClient, categories):
+    resp = await client.post("/budgets", json={"category_id": categories["Groceries"]["id"]})
+    assert resp.status_code in (400, 422)
+
+
+async def test_budget_percent_over_100_rejected(client: AsyncClient, categories):
+    await _set_income(client, "1000.00")
+    resp = await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "100.01"})
+    assert resp.status_code == 422
+
+
+async def test_percent_rounding(client: AsyncClient, categories):
+    await _set_income(client, "10000.00")
+    third = await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "33.33"})
+    assert money(third.json()["monthly_limit"]) == Decimal("3333.00")
+
+    await _set_income(client, "10001.00")
+    half = await client.post("/budgets", json={"category_id": categories["Dining Out"]["id"], "percent": "50"})
+    assert money(half.json()["monthly_limit"]) == Decimal("5000.50")
+
+
+async def test_switch_percent_budget_to_fixed(client: AsyncClient, categories):
+    await _set_income(client, "1000.00")
+    budget_id = (
+        await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "10"})
+    ).json()["id"]
+
+    patched = await client.patch(f"/budgets/{budget_id}", json={"percent": None, "monthly_limit": "500.00"})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["percent"] is None
+    assert money(patched.json()["monthly_limit"]) == Decimal("500.00")
+
+    await _set_income(client, "5000.00")
+    assert money((await client.get("/budgets")).json()[0]["monthly_limit"]) == Decimal("500.00")
+
+
+async def test_patch_percent_recomputes_limit(client: AsyncClient, categories):
+    await _set_income(client, "2000.00")
+    budget_id = (
+        await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "monthly_limit": "100.00"})
+    ).json()["id"]
+
+    patched = await client.patch(f"/budgets/{budget_id}", json={"percent": "15"})
+
+    assert patched.status_code == 200, patched.text
+    assert money(patched.json()["monthly_limit"]) == Decimal("300.00")
+
+
+async def test_clearing_income_keeps_last_limits(client: AsyncClient, categories):
+    await _set_income(client, "10000.00")
+    await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "10"})
+
+    await _set_income(client, None)
+
+    budget = (await client.get("/budgets")).json()[0]
+    assert money(budget["monthly_limit"]) == Decimal("1000.00")
+    assert money(budget["percent"]) == Decimal("10")
+    status = await client.get("/budgets/status", params={"year": 2026, "month": 8})
+    assert status.status_code == 200
+    assert status.json()["monthly_income"] is None
+
+
+async def test_status_reports_income_and_planned_total(client: AsyncClient, categories):
+    await _set_income(client, "2000.00")
+    await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "25"})
+    await client.post("/budgets", json={"category_id": categories["Dining Out"]["id"], "monthly_limit": "1000.00"})
+
+    body = (await client.get("/budgets/status", params={"year": 2026, "month": 8})).json()
+
+    assert money(body["monthly_income"]) == Decimal("2000.00")
+    assert money(body["planned_total"]) == Decimal("1500.00")
+    by_name = {item["category_name"]: item for item in body["items"]}
+    assert money(by_name["Groceries"]["percent_of_income"]) == Decimal("25")
+    assert by_name["Dining Out"]["percent_of_income"] is None
+
+
+async def test_income_change_does_not_touch_other_users(client: AsyncClient, categories):
+    b_headers = auth_headers((await register_user(client, "incomeb@example.com"))["access_token"])
+    b_categories = (await client.get("/categories", headers=b_headers)).json()
+    b_groceries = next(c for c in b_categories if c["name"] == "Groceries")["id"]
+    await _set_income(client, "1000.00", headers=b_headers)
+    await client.post("/budgets", json={"category_id": b_groceries, "percent": "10"}, headers=b_headers)
+
+    await _set_income(client, "99999.00")
+
+    b_budget = (await client.get("/budgets", headers=b_headers)).json()[0]
+    assert money(b_budget["monthly_limit"]) == Decimal("100.00")

@@ -10,6 +10,8 @@ class AppSettingsRead(BaseModel):
     risky_allocation_threshold_percent: int
     idle_cash_threshold_amount: Decimal
     idle_cash_threshold_days: int
+    # Regular monthly income; percent budgets derive their limit from it.
+    monthly_income: Decimal | None = None
 
 
 class AppSettingsUpdate(BaseModel):
@@ -32,3 +34,6 @@ class AppSettingsUpdate(BaseModel):
     # depository account needs to hit before idle_cash fires.
     idle_cash_threshold_amount: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     idle_cash_threshold_days: int | None = Field(default=None, ge=1, le=365)
+    # Monthly income in the display currency; null clears it (percent
+    # budgets then keep their last limits until it is set again).
+    monthly_income: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)

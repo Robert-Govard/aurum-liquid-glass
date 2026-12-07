@@ -7,7 +7,7 @@ of the month, which the page fills the bar from."""
 import calendar
 from collections import defaultdict
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import case, func, select
@@ -21,6 +21,7 @@ from app.models.enums import CategoryKind, TransactionType
 from app.models.transaction import Transaction, TransactionSplit
 from app.schemas.budget import BudgetCreate, BudgetStatus, BudgetStatusResponse, BudgetUpdate
 from app.services.scoped import get_owned_or_404, scoped
+from app.services.settings_service import get_or_create_app_settings
 
 _EAGER = (selectinload(Budget.category), selectinload(Budget.account))
 
@@ -68,6 +69,27 @@ async def _balances_at(session: AsyncSession, account_ids: set[int], end: date) 
     return balances
 
 
+def limit_from_percent(income: Decimal, percent: Decimal) -> Decimal:
+    """The monthly limit a `percent` share of `income` gives, to the kopeck
+    (half up: 10001 × 50% = 5000.50, 20000 × 33.33% = 6666.00)."""
+    return (income * percent / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+async def _income_or_400(session: AsyncSession, user_id: int) -> Decimal:
+    income = (await get_or_create_app_settings(session, user_id)).monthly_income
+    if income is None:
+        raise HTTPException(status_code=400, detail="Set monthly income first")
+    return income
+
+
+async def recalc_percent_budgets(session: AsyncSession, user_id: int, income: Decimal) -> None:
+    """Re-derive every percent budget's limit after the income changed.
+    Only this user's budgets; the caller commits."""
+    result = await session.execute(scoped(select(Budget), Budget, user_id).where(Budget.percent.is_not(None)))
+    for budget in result.scalars():
+        budget.monthly_limit = limit_from_percent(income, budget.percent)
+
+
 async def list_budgets(session: AsyncSession, user_id: int) -> list[Budget]:
     stmt = scoped(select(Budget), Budget, user_id).options(*_EAGER).join(Category).order_by(Category.sort_order)
     result = await session.execute(stmt)
@@ -84,9 +106,17 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
         raise HTTPException(status_code=400, detail=f"'{category.name}' already has a budget")
     await _check_account(session, payload.account_id, user_id)
 
+    if payload.percent is not None:
+        monthly_limit = limit_from_percent(await _income_or_400(session, user_id), payload.percent)
+    elif payload.monthly_limit is not None:
+        monthly_limit = payload.monthly_limit
+    else:
+        raise HTTPException(status_code=400, detail="Set either monthly_limit or percent")
+
     budget = Budget(
         category_id=payload.category_id,
-        monthly_limit=payload.monthly_limit,
+        monthly_limit=monthly_limit,
+        percent=payload.percent,
         account_id=payload.account_id,
         user_id=user_id,
     )
@@ -98,7 +128,16 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
 
 async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUpdate, user_id: int) -> Budget:
     budget = await get_owned_or_404(session, Budget, budget_id, user_id, detail="Budget not found")
-    budget.monthly_limit = payload.monthly_limit
+    if payload.percent is not None:
+        budget.monthly_limit = limit_from_percent(await _income_or_400(session, user_id), payload.percent)
+        budget.percent = payload.percent
+    elif payload.monthly_limit is not None:
+        # A fixed amount again: it no longer follows the income.
+        budget.monthly_limit = payload.monthly_limit
+        budget.percent = None
+    elif "percent" in payload.model_fields_set:
+        # percent: null alone — keep today's amount, stop following the income.
+        budget.percent = None
     # Only touch the link when the request names it: a client that edits
     # just the limit must not silently unlink the envelope account.
     if "account_id" in payload.model_fields_set:
@@ -119,8 +158,9 @@ async def get_budget_status(session: AsyncSession, year: int, month: int, user_i
     start, end = _month_bounds(year, month)
 
     budgets = await list_budgets(session, user_id)
+    income = (await get_or_create_app_settings(session, user_id)).monthly_income
     if not budgets:
-        return BudgetStatusResponse(year=year, month=month, items=[])
+        return BudgetStatusResponse(year=year, month=month, items=[], monthly_income=income)
 
     # A budget on a top-level category covers its subcategories too — the
     # same rollup the Dashboard breakdown and the category report already do
@@ -195,7 +235,14 @@ async def get_budget_status(session: AsyncSession, year: int, month: int, user_i
                 account_id=budget.account_id,
                 account_name=budget.account.name if budget.account is not None else None,
                 account_balance=balances.get(budget.account_id) if budget.account_id is not None else None,
+                percent_of_income=budget.percent,
             )
         )
 
-    return BudgetStatusResponse(year=year, month=month, items=items)
+    return BudgetStatusResponse(
+        year=year,
+        month=month,
+        items=items,
+        monthly_income=income,
+        planned_total=sum((budget.monthly_limit for budget in budgets), Decimal("0")),
+    )

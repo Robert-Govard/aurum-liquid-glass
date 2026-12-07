@@ -3,15 +3,27 @@ from decimal import Decimal
 from pydantic import BaseModel, Field
 
 
+# Share of AppSettings.monthly_income, as stored (Numeric 5,2).
+Percent = Field(default=None, gt=0, le=100, max_digits=5, decimal_places=2)
+
+
 class BudgetCreate(BaseModel):
     category_id: int
-    monthly_limit: Decimal = Field(gt=0)
+    # Exactly one of monthly_limit / percent is needed: a fixed amount, or a
+    # share of the monthly income that the service turns into the limit
+    # (services/budget_service.py). Checked in the service.
+    monthly_limit: Decimal | None = Field(default=None, gt=0)
+    percent: Decimal | None = Percent
     # Envelope account whose balance fills the bar; None = spending only.
     account_id: int | None = None
 
 
 class BudgetUpdate(BaseModel):
-    monthly_limit: Decimal = Field(gt=0)
+    # Partial update. percent given = the limit follows the income from now
+    # on; monthly_limit given without percent (or percent: null) = a fixed
+    # amount again. Neither given = the amount stays as it is.
+    monthly_limit: Decimal | None = Field(default=None, gt=0)
+    percent: Decimal | None = Percent
     # Left out of the request = keep the current link; null = unlink.
     account_id: int | None = None
 
@@ -23,6 +35,8 @@ class BudgetRead(BaseModel):
     category_color: str
     category_icon: str | None
     monthly_limit: Decimal
+    # Share of the monthly income the limit is derived from; None = fixed.
+    percent: Decimal | None = None
     account_id: int | None = None
     account_name: str | None = None
 
@@ -49,9 +63,17 @@ class BudgetStatus(BaseModel):
     account_id: int | None = None
     account_name: str | None = None
     account_balance: Decimal | None = None
+    # Share of the monthly income this budget's limit is derived from (the
+    # name `percent` above is taken by "% of the limit spent"). None = fixed.
+    percent_of_income: Decimal | None = None
 
 
 class BudgetStatusResponse(BaseModel):
     year: int
     month: int
     items: list[BudgetStatus]
+    # The income summary above the list: the user's monthly income (None =
+    # not set) and the sum of every budget's monthly_limit, so the page can
+    # show "distributed X of Y, Z left / Z short".
+    monthly_income: Decimal | None = None
+    planned_total: Decimal = Decimal("0")
