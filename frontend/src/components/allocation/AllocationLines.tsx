@@ -14,6 +14,8 @@ export interface AllocationLineView {
   already: string | null;
   isRemainder: boolean;
   account_archived: boolean;
+  /** The plan comes from the account's budget. */
+  planned_from_budget?: boolean;
 }
 
 interface AllocationLinesProps {
@@ -49,7 +51,10 @@ export function AllocationLines({ kind, lines, total, values, onChange }: Alloca
 
         let caption: string;
         if (line.account_archived) caption = t("allocation.archived");
-        else if (showPlan) caption = `${formatCurrency(after)} / ${formatCurrency(planned)}`;
+        else if (showPlan)
+          caption = `${formatCurrency(after)} / ${formatCurrency(planned)}${
+            line.planned_from_budget ? ` · ${t("allocation.fromBudgetShort")}` : ""
+          }`;
         else if (line.isRemainder) caption = `${t("allocation.remainderLine")} · ${actualPercent}%`;
         else caption = t("allocation.percentCaption", { actual: actualPercent, planned: Number(line.percent ?? 0) });
 

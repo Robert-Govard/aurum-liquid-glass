@@ -624,6 +624,8 @@ export interface AllocationRule {
   amount: string | null;
   percent: string | null;
   sort_order: number;
+  /** plan_fill: the plan is the budget linked to this account. */
+  amount_from_budget: boolean;
 }
 
 export interface AllocationProfile {
@@ -640,6 +642,8 @@ export interface AllocationRuleInput {
   goal_id: number | null;
   amount: string | null;
   percent: string | null;
+  /** plan_fill: take the plan from the account's budget (amount may be null). */
+  amount_from_budget?: boolean;
 }
 
 /** Rule priority is the array order — the first rule is filled first. */
@@ -661,6 +665,8 @@ export interface AllocationPreviewLine {
   suggested: string;
   /** Archived after the profile was saved — gets nothing until the rule is changed. */
   account_archived: boolean;
+  /** plan_fill: `planned` is the account's budget, not the rule's own amount. */
+  planned_from_budget: boolean;
 }
 
 export interface AllocationPreview {

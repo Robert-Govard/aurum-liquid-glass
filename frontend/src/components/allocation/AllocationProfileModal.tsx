@@ -4,6 +4,9 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { Switch } from "@/components/ui/Switch";
+import { useBudgets } from "@/hooks/useBudgets";
+import { formatCurrency } from "@/lib/format";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useGoals } from "@/hooks/useGoals";
 import { useDeleteAllocationProfile, useSaveAllocationProfile } from "@/hooks/useAllocation";
@@ -23,6 +26,8 @@ interface RuleRow {
   account_id: string;
   value: string;
   goal_id: string;
+  /** plan_fill: the plan is the account's budget, `value` is ignored. */
+  fromBudget: boolean;
 }
 
 interface FormState {
@@ -41,8 +46,12 @@ function toForm(profile: AllocationProfile): FormState {
     remainder_account_id: profile.remainder_account_id ? String(profile.remainder_account_id) : "",
     rules: profile.rules.map((rule) => ({
       account_id: String(rule.account_id),
-      value: String(Number(profile.kind === "plan_fill" ? rule.amount : rule.percent)),
+      value:
+        (profile.kind === "plan_fill" ? rule.amount : rule.percent) == null
+          ? ""
+          : String(Number(profile.kind === "plan_fill" ? rule.amount : rule.percent)),
       goal_id: rule.goal_id ? String(rule.goal_id) : "",
+      fromBudget: rule.amount_from_budget,
     })),
   };
 }
@@ -53,6 +62,15 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
   // archived must still show that account (labelled) so it can be replaced.
   const { data: accounts } = useAccounts(true);
   const { data: goals } = useGoals();
+  // account id -> its budget's monthly limit (lowest budget id wins, as on
+  // the server), for rules that take their plan from the budget.
+  const { data: budgets } = useBudgets();
+  const budgetLimitByAccount = new Map<string, string>();
+  for (const budget of [...(budgets ?? [])].sort((a, b) => a.id - b.id)) {
+    if (budget.account_id != null && !budgetLimitByAccount.has(String(budget.account_id))) {
+      budgetLimitByAccount.set(String(budget.account_id), budget.monthly_limit);
+    }
+  }
   const save = useSaveAllocationProfile();
   const remove = useDeleteAllocationProfile();
 
@@ -94,7 +112,7 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
   function addRule() {
     const free = activeAccounts.find((account) => !usedAccountIds.has(String(account.id)));
     if (!free) return;
-    setForm((prev) => ({ ...prev, rules: [...prev.rules, { account_id: String(free.id), value: "", goal_id: "" }] }));
+    setForm((prev) => ({ ...prev, rules: [...prev.rules, { account_id: String(free.id), value: "", goal_id: "", fromBudget: false }] }));
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -108,12 +126,17 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
           name: form.name.trim(),
           kind: form.kind,
           remainder_account_id: form.remainder_account_id ? Number(form.remainder_account_id) : null,
-          rules: form.rules.map((rule) => ({
-            account_id: Number(rule.account_id),
-            goal_id: rule.goal_id ? Number(rule.goal_id) : null,
-            amount: isPlan ? rule.value : null,
-            percent: isPlan ? null : rule.value,
-          })),
+          rules: form.rules.map((rule) => {
+            const fromBudget = isPlan && rule.fromBudget;
+            return {
+              account_id: Number(rule.account_id),
+              goal_id: rule.goal_id ? Number(rule.goal_id) : null,
+              // From the budget the own amount is only a fallback — not sent.
+              amount: isPlan && !fromBudget ? rule.value : null,
+              percent: isPlan ? null : rule.value,
+              amount_from_budget: fromBudget,
+            };
+          }),
         },
       });
       onSaved?.(saved.id);
@@ -214,18 +237,31 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
                 </span>
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 pl-7 sm:grid-cols-2">
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  required
-                  min="0.01"
-                  step="0.01"
-                  max={form.kind === "percent" ? "100" : undefined}
-                  aria-label={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
-                  placeholder={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
-                  value={rule.value}
-                  onChange={(event) => updateRule(index, { value: event.target.value })}
-                />
+                {form.kind === "plan_fill" && rule.fromBudget ? (
+                  <Input
+                    readOnly
+                    aria-label={t("allocation.form.planLabel")}
+                    value={
+                      budgetLimitByAccount.has(rule.account_id)
+                        ? formatCurrency(budgetLimitByAccount.get(rule.account_id)!)
+                        : t("allocation.form.noBudget")
+                    }
+                    className="text-text-muted"
+                  />
+                ) : (
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    required
+                    min="0.01"
+                    step="0.01"
+                    max={form.kind === "percent" ? "100" : undefined}
+                    aria-label={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
+                    placeholder={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
+                    value={rule.value}
+                    onChange={(event) => updateRule(index, { value: event.target.value })}
+                  />
+                )}
                 <Select
                   aria-label={t("allocation.form.goalLabel")}
                   value={rule.goal_id}
@@ -239,6 +275,16 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
                   ))}
                 </Select>
               </div>
+              {form.kind === "plan_fill" && (budgetLimitByAccount.has(rule.account_id) || rule.fromBudget) && (
+                <label className="mt-2 flex items-center gap-2 pl-7 text-xs text-text-muted">
+                  <Switch
+                    checked={rule.fromBudget}
+                    onChange={(checked) => updateRule(index, { fromBudget: checked })}
+                    aria-label={t("allocation.form.fromBudget")}
+                  />
+                  {t("allocation.form.fromBudget")}
+                </label>
+              )}
             </div>
           ))}
           <Button
