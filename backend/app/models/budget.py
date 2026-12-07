@@ -20,6 +20,11 @@ class Budget(Base, TimestampMixin):
         ForeignKey("categories.id", ondelete="CASCADE"), nullable=False, unique=True
     )
     monthly_limit: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    # Share of the user's monthly income (AppSettings.monthly_income), 0–100.
+    # When set, monthly_limit is derived from it by the service and kept in
+    # sync whenever the income changes — everything else keeps reading
+    # monthly_limit. NULL = a fixed amount.
+    percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     # Envelope account. SET NULL on delete: losing the account must not take
     # the user's budget with it.

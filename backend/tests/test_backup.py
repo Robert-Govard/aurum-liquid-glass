@@ -7,10 +7,13 @@ shared id sequences other users rely on — including under a concurrent,
 not-yet-committed insert); regression guard for sequence monotonicity under
 concurrent inserts; and that both endpoints still require authentication.
 """
+from decimal import Decimal
+
 from httpx import AsyncClient
 from sqlalchemy import text, update
 
 from app.models.user import User
+from tests.helpers import money
 from tests.helpers import txn_payload as _txn
 
 
@@ -306,3 +309,39 @@ async def test_old_backup_budget_without_account_still_imports(client: AsyncClie
 
     assert resp.status_code == 200, resp.text
     assert [b["account_id"] for b in (await client.get("/budgets")).json()] == [None]
+
+
+async def test_backup_roundtrip_keeps_income_percent_bank(client: AsyncClient, account_id, categories):
+    envelope = (
+        await client.post(
+            "/accounts", json={"name": "Envelope", "type": "savings", "currency": "USD", "bank": "Test Bank"}
+        )
+    ).json()["id"]
+    assert (await client.patch("/settings", json={"monthly_income": "2000.00"})).status_code == 200
+    budget = await client.post(
+        "/budgets",
+        json={"category_id": categories["Groceries"]["id"], "percent": "25", "account_id": envelope},
+    )
+    assert budget.status_code == 201, budget.text
+    profile = await client.post(
+        "/allocation/profiles",
+        json={
+            "name": "Salary",
+            "kind": "plan_fill",
+            "rules": [{"account_id": envelope, "amount_from_budget": True}],
+        },
+    )
+    assert profile.status_code == 201, profile.text
+    payload = (await client.get("/backup/export")).json()
+
+    import_resp = await client.post("/backup/import", json=payload)
+
+    assert import_resp.status_code == 200, import_resp.text
+    assert money((await client.get("/settings")).json()["monthly_income"]) == Decimal("2000.00")
+    restored_budget = (await client.get("/budgets")).json()[0]
+    assert money(restored_budget["percent"]) == Decimal("25")
+    assert money(restored_budget["monthly_limit"]) == Decimal("500.00")
+    accounts = {a["id"]: a for a in (await client.get("/accounts")).json()}
+    assert accounts[envelope]["bank"] == "Test Bank"
+    rule = (await client.get("/allocation/profiles")).json()[0]["rules"][0]
+    assert rule["amount_from_budget"] is True

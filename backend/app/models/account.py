@@ -28,6 +28,9 @@ class Account(Base, TimestampMixin):
     include_in_total: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=sa_true()
     )
+    # Free-form bank name ("Альфа-Банк", "Сбер", …) used to group accounts on
+    # the Accounts page. NULL = not set (shown under "Other").
+    bank: Mapped[str | None] = mapped_column(String(60), nullable=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
 
     transactions: Mapped[list["Transaction"]] = relationship(

@@ -7,7 +7,8 @@ split from a profile and, on request, posts it as ordinary TRANSFER
 transactions (plus GoalContribution rows for rules linked to a goal)."""
 from decimal import Decimal
 
-from sqlalchemy import Enum, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, Enum, ForeignKey, Integer, Numeric, String
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -56,6 +57,13 @@ class AllocationRule(Base):
     amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     # Share of the incoming amount for PERCENT profiles, 0 < percent <= 100.
     percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # PLAN_FILL only: take the plan from the budget linked to this rule's
+    # account (its monthly_limit) instead of `amount`, so the plan follows the
+    # budget when the income or the budget's share changes. Falls back to
+    # `amount` when the account has no budget.
+    amount_from_budget: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
     # Priority: lower is filled first.
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 

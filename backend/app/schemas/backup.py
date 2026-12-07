@@ -32,6 +32,8 @@ class AccountBackup(BaseModel):
     is_archived: bool
     # Defaulted so backups exported before this field existed still restore.
     include_in_total: bool = True
+    # Defaulted so backups exported before bank names existed still restore.
+    bank: str | None = None
 
 
 class CategoryBackup(BaseModel):
@@ -171,6 +173,8 @@ class BudgetBackup(BaseModel):
     monthly_limit: Decimal
     # Missing in backups made before envelope budgets: restored unlinked.
     account_id: int | None = None
+    # Missing in backups made before income-based budgets: a fixed amount.
+    percent: Decimal | None = None
 
 
 class GoalBackup(BaseModel):
@@ -230,6 +234,8 @@ class AllocationRuleBackup(BaseModel):
     amount: Decimal | None
     percent: Decimal | None
     sort_order: int
+    # Defaulted so backups exported before this flag existed still restore.
+    amount_from_budget: bool = False
 
 
 class AppSettingsBackup(BaseModel):
@@ -247,6 +253,9 @@ class AppSettingsBackup(BaseModel):
     # still imports cleanly under the same format version.
     idle_cash_threshold_amount: Decimal = Decimal("1000")
     idle_cash_threshold_days: int = 60
+    # Defaulted so a backup exported before monthly income existed still
+    # imports cleanly under the same format version.
+    monthly_income: Decimal | None = None
 
 
 class TurnoverSettingsBackup(BaseModel):

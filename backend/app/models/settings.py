@@ -32,3 +32,8 @@ class AppSettings(Base):
     # working. In the app's display currency (see `currency` above).
     idle_cash_threshold_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("1000"))
     idle_cash_threshold_days: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    # The user's regular monthly income, in the display currency. When set,
+    # budgets with a `percent` derive their monthly_limit from it (see
+    # services/budget_service.py:recalc_percent_budgets). NULL = not set:
+    # budgets are plain fixed amounts, as before.
+    monthly_income: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
