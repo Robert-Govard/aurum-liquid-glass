@@ -464,6 +464,32 @@ returning `percent` (`null` = fixed amount); the status returns it as `percent_o
 limits), `fixed_total` (the sum of fixed limits) and `percent_base` (`income − fixed_total`, `null`
 without an income) for the summary line above the list.
 
+**Savings plan (`GET` / `PUT /savings-plan`).** One per user. It names three role budgets
+(`business_budget_id`, `cushion_budget_id`, `life_budget_id`) and a `mode` that sets their
+`percent` (shares of what the fixed budgets leave, whole numbers, adding up to 100):
+
+| `mode` | business / cushion / life |
+|---|---|
+| `manual` (default) | set by hand, as above |
+| `no_cushion` | 35 / 45 / 20 |
+| `has_cushion` | 40 / 25 / 35 |
+| `goal` | derived from `goal_amount` (and optional `goal_date`) against the balance of the cushion budget's envelope account |
+
+Goal with a date: the cushion gets `ceil(remaining / months left / base × 100)`, clamped to 25–60
+(`months left` counts this month, at least 1; base 0 → 60); business and life share the rest
+40 : 35. Without a date the shares slide linearly from `no_cushion` to `has_cushion` as
+`saved / goal_amount` goes from 0 to 1. A reached goal uses `has_cushion`. Every mode but `manual`
+needs all three roles (distinct, `400` otherwise) and an income; `goal` also needs `goal_amount`
+and a cushion budget with an account (`400`). The plan is applied inside every re-derivation
+(income change, budget create/update/delete); a `goal` plan is also re-applied when
+`/budgets`, `/budgets/status`, `/savings-plan` or `/allocation/preview` is read, since the
+cushion's balance moves with transactions. While a plan runs, changing a role budget's
+`percent`/`monthly_limit` is `400` (its account can still change). A deleted role budget sets its
+role to `null`: the plan goes idle (`shares: null`) and the percents keep their last values. The
+response adds `shares`, `saved` (cushion account balance, `null` without one) and
+`monthly_to_cushion` (goal with a date). The plan is not part of the backup; after a restore the
+roles have to be picked again.
+
 **Envelope budgets.** A budget can be linked to an account (`account_id`). Money moved there by a
 transfer isn't spending, so the spent figure alone would stay at zero; for a linked budget the
 status also returns `account_balance` — the account's balance at the end of the viewed month — and

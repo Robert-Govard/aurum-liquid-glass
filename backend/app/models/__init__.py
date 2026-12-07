@@ -7,6 +7,7 @@ from app.models.crypto import CryptoHolding, CryptoPortfolio, CryptoSyncState, C
 from app.models.goal import Goal, GoalContribution
 from app.models.recurring import RecurringTransaction
 from app.models.refresh_token import RefreshToken
+from app.models.savings_plan import SavingsPlan
 from app.models.settings import AppSettings
 from app.models.tag import Tag
 from app.models.transaction import Transaction, TransactionSplit
@@ -30,6 +31,7 @@ __all__ = [
     "GoalContribution",
     "RecurringTransaction",
     "RefreshToken",
+    "SavingsPlan",
     "Tag",
     "Transaction",
     "TransactionSplit",

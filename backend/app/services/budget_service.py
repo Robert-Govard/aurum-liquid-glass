@@ -37,7 +37,7 @@ async def _check_account(session: AsyncSession, account_id: int | None, user_id:
         await get_owned_or_404(session, Account, account_id, user_id, detail="Account not found")
 
 
-async def _balances_at(session: AsyncSession, account_ids: set[int], end: date) -> dict[int, Decimal]:
+async def balances_at(session: AsyncSession, account_ids: set[int], end: date) -> dict[int, Decimal]:
     """Balance of each account at the end of `end`'s day, with the same rules
     as account_service: income adds, expense subtracts, a transfer moves the
     amount from its source to its destination."""
@@ -109,11 +109,16 @@ async def recalc_percent_budgets(session: AsyncSession, user_id: int, income: De
         budget.monthly_limit = limit_from_percent(base, budget.percent)
 
 
-async def _redistribute(session: AsyncSession, user_id: int) -> None:
+async def redistribute(session: AsyncSession, user_id: int) -> None:
     """After any budget change: re-share what the fixed budgets leave among
-    the percent budgets. Without an income there is nothing to share."""
+    the percent budgets. Without an income there is nothing to share.
+    A running savings plan sets its role budgets' shares first."""
+    # Imported here: savings_plan_service builds on this module.
+    from app.services.savings_plan_service import assign_plan_percents
+
     income = (await get_or_create_app_settings(session, user_id)).monthly_income
     if income is not None:
+        await assign_plan_percents(session, user_id)
         await recalc_percent_budgets(session, user_id, income)
 
 
@@ -134,7 +139,7 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
     await _check_account(session, payload.account_id, user_id)
 
     if payload.percent is not None:
-        # Provisional; _redistribute below sets the real share.
+        # Provisional; redistribute below sets the real share.
         await _income_or_400(session, user_id)
         monthly_limit = Decimal("0")
     elif payload.monthly_limit is not None:
@@ -150,16 +155,24 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
         user_id=user_id,
     )
     session.add(budget)
-    await _redistribute(session, user_id)
+    await redistribute(session, user_id)
     await session.commit()
     refreshed = await session.execute(select(Budget).options(*_EAGER).where(Budget.id == budget.id))
     return refreshed.scalar_one()
 
 
 async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUpdate, user_id: int) -> Budget:
+    # Imported here: savings_plan_service builds on this module.
+    from app.services.savings_plan_service import is_managed
+
     budget = await get_owned_or_404(session, Budget, budget_id, user_id, detail="Budget not found")
+    touches_share = (
+        payload.percent is not None or payload.monthly_limit is not None or "percent" in payload.model_fields_set
+    )
+    if touches_share and await is_managed(session, user_id, budget_id):
+        raise HTTPException(status_code=400, detail="This budget's share is set by the savings plan")
     if payload.percent is not None:
-        # The limit is set by _redistribute below, from the new share.
+        # The limit is set by redistribute below, from the new share.
         await _income_or_400(session, user_id)
         budget.percent = payload.percent
     elif payload.monthly_limit is not None:
@@ -174,7 +187,7 @@ async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUp
     if "account_id" in payload.model_fields_set:
         await _check_account(session, payload.account_id, user_id)
         budget.account_id = payload.account_id
-    await _redistribute(session, user_id)
+    await redistribute(session, user_id)
     await session.commit()
     refreshed = await session.execute(select(Budget).options(*_EAGER).where(Budget.id == budget_id))
     return refreshed.scalar_one()
@@ -183,7 +196,7 @@ async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUp
 async def delete_budget(session: AsyncSession, budget_id: int, user_id: int) -> None:
     budget = await get_owned_or_404(session, Budget, budget_id, user_id, detail="Budget not found")
     await session.delete(budget)
-    await _redistribute(session, user_id)
+    await redistribute(session, user_id)
     await session.commit()
 
 
@@ -247,7 +260,7 @@ async def get_budget_status(session: AsyncSession, year: int, month: int, user_i
     for category_id, amount in (await session.execute(split_stmt)).all():
         spent_by_category[category_id] += amount
 
-    balances = await _balances_at(session, {b.account_id for b in budgets if b.account_id is not None}, end)
+    balances = await balances_at(session, {b.account_id for b in budgets if b.account_id is not None}, end)
 
     items = []
     for budget in budgets:

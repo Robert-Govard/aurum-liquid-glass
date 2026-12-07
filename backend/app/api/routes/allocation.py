@@ -12,6 +12,7 @@ from app.schemas.allocation import (
     AllocationProfileRead,
 )
 from app.services import allocation_service as service
+from app.services.savings_plan_service import refresh_goal_plan
 
 router = APIRouter(prefix="/allocation", tags=["allocation"])
 
@@ -57,6 +58,8 @@ async def preview_route(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> AllocationPreviewResponse:
+    # From-budget rules read the limits a goal plan may have to update first.
+    await refresh_goal_plan(session, current_user.id)
     return await service.preview_allocation(session, payload, current_user.id)
 
 

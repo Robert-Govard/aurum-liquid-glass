@@ -10,6 +10,9 @@ function useInvalidateBudgets() {
     queryClient.invalidateQueries({ queryKey: ["financial-alerts"] });
     // A budget's limit can be a from-budget allocation rule's plan.
     queryClient.invalidateQueries({ queryKey: ["allocation-preview"] });
+    // A deleted role budget leaves the savings plan idle; a new fixed one
+    // changes what a goal needs.
+    queryClient.invalidateQueries({ queryKey: ["savings-plan"] });
   };
 }
 

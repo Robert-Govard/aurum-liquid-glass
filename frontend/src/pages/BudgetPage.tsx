@@ -8,7 +8,9 @@ import { AlertBanner } from "@/components/insights/AlertBanner";
 import { BudgetList } from "@/components/budget/BudgetList";
 import { BudgetFormModal } from "@/components/budget/BudgetFormModal";
 import { IncomeSummaryCard } from "@/components/budget/IncomeSummaryCard";
+import { SavingsPlanCard } from "@/components/budget/SavingsPlanCard";
 import { useBudgets, useBudgetStatus, useDeleteBudget } from "@/hooks/useBudgets";
+import { useSavingsPlan } from "@/hooks/useSavingsPlan";
 import { useTransactionYears } from "@/hooks/useTransactions";
 import { useTranslation } from "@/lib/i18n";
 import { translateCategoryName } from "@/lib/categoryLabels";
@@ -24,6 +26,12 @@ export function BudgetPage() {
   const { data: budgets } = useBudgets();
   const { data: status, isLoading } = useBudgetStatus(year, month);
   const deleteBudget = useDeleteBudget();
+  const { data: savingsPlan } = useSavingsPlan();
+  // Budgets whose share a running savings plan sets (locked in the form).
+  const managedBudgetIds =
+    savingsPlan && savingsPlan.mode !== "manual" && savingsPlan.shares
+      ? [savingsPlan.business_budget_id, savingsPlan.cushion_budget_id, savingsPlan.life_budget_id]
+      : [];
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
@@ -74,6 +82,10 @@ export function BudgetPage() {
         />
       )}
 
+      {status && budgets && budgets.length > 0 && (
+        <SavingsPlanCard budgets={budgets} percentBase={status.percent_base} />
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>{t("nav.budget")}</CardTitle>
@@ -97,6 +109,7 @@ export function BudgetPage() {
         budget={editingBudget}
         excludeCategoryIds={budgets?.map((budget) => budget.category_id) ?? []}
         percentBase={status?.percent_base ?? null}
+        managed={editingBudget != null && managedBudgetIds.includes(editingBudget.id)}
       />
     </div>
   );

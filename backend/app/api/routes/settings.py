@@ -5,7 +5,7 @@ from app.api.deps import get_current_user, get_session
 from app.models.settings import AppSettings
 from app.models.user import User
 from app.schemas.settings import AppSettingsRead, AppSettingsUpdate
-from app.services.budget_service import recalc_percent_budgets
+from app.services.budget_service import redistribute
 from app.services.settings_service import get_or_create_app_settings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -28,9 +28,10 @@ async def update_settings(
     changes = payload.model_dump(exclude_unset=True)
     for field, value in changes.items():
         setattr(settings, field, value)
-    # A new income re-derives every percent budget's limit in the same commit.
+    # A new income re-derives every percent budget's limit in the same commit
+    # (and re-applies a running savings plan first).
     if changes.get("monthly_income") is not None:
-        await recalc_percent_budgets(session, current_user.id, changes["monthly_income"])
+        await redistribute(session, current_user.id)
     await session.commit()
     await session.refresh(settings)
     return settings

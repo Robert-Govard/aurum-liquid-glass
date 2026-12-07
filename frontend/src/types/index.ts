@@ -464,6 +464,35 @@ export interface BudgetStatusResponse {
   percent_base: string | null;
 }
 
+/** How the business, cushion and life budgets get their shares: by hand,
+ * by a preset, or toward a goal on the cushion's account. */
+export type SavingsMode = "manual" | "no_cushion" | "has_cushion" | "goal";
+
+/** Whole percents of what the fixed budgets leave; they add up to 100. */
+export interface SavingsShares {
+  business: number;
+  cushion: number;
+  life: number;
+}
+
+export interface SavingsPlanInput {
+  mode: SavingsMode;
+  business_budget_id: number | null;
+  cushion_budget_id: number | null;
+  life_budget_id: number | null;
+  goal_amount: string | null;
+  goal_date: string | null;
+}
+
+export interface SavingsPlan extends SavingsPlanInput {
+  /** What the plan sets now; null in manual mode or while it is idle. */
+  shares: SavingsShares | null;
+  /** Balance of the cushion budget's account; null without one. */
+  saved: string | null;
+  /** Goal with a date: what the cushion needs a month. */
+  monthly_to_cushion: string | null;
+}
+
 export interface AdviceItem {
   key: string;
   tone: "positive" | "neutral" | "warning";

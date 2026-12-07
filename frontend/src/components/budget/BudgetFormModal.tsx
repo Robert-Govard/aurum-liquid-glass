@@ -23,9 +23,19 @@ interface BudgetFormModalProps {
   /** What percent budgets share (income minus fixed budgets); null = no
    * income. Used for the "= N ₽" hint. */
   percentBase: string | null;
+  /** A running savings plan sets this budget's share: the amount fields are
+   * replaced by a note, and only the account can change. */
+  managed?: boolean;
 }
 
-export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds, percentBase }: BudgetFormModalProps) {
+export function BudgetFormModal({
+  open,
+  onClose,
+  budget,
+  excludeCategoryIds,
+  percentBase,
+  managed = false,
+}: BudgetFormModalProps) {
   const { t, language } = useTranslation();
   const { data: categories } = useCategories();
   const { data: accounts } = useAccounts();
@@ -145,7 +155,11 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds, per
           )}
         </div>
 
-        {income && (
+        {managed && budget ? (
+          <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-text-secondary">
+            {t("budget.form.managed", { percent: Number(budget.percent ?? 0) })}
+          </p>
+        ) : income && (
           <label className="flex items-center gap-2 text-sm text-text-secondary">
             <Switch
               checked={fixed}
@@ -160,7 +174,7 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds, per
           </label>
         )}
 
-        {income && !fixed ? (
+        {managed && budget ? null : income && !fixed ? (
           <div>
             <Label htmlFor="budget-percent">{t("budget.form.percentLabel")}</Label>
             <div className="relative">

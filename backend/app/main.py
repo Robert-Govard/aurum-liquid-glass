@@ -21,6 +21,7 @@ from app.api.routes import (
     net_worth,
     recurring,
     reports,
+    savings_plan,
     settings as settings_routes,
     tags,
     transactions,
@@ -99,6 +100,7 @@ app.include_router(reports.router, prefix="/api")
 app.include_router(insights.router, prefix="/api")
 app.include_router(settings_routes.router, prefix="/api")
 app.include_router(budgets.router, prefix="/api")
+app.include_router(savings_plan.router, prefix="/api")
 app.include_router(allocation.router, prefix="/api")
 app.include_router(advice.router, prefix="/api")
 app.include_router(goals.router, prefix="/api")

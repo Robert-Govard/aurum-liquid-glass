@@ -8,6 +8,7 @@ from app.models.budget import Budget
 from app.models.user import User
 from app.schemas.budget import BudgetCreate, BudgetRead, BudgetStatusResponse, BudgetUpdate
 from app.services.budget_service import create_budget, delete_budget, get_budget_status, list_budgets, update_budget
+from app.services.savings_plan_service import refresh_goal_plan
 
 router = APIRouter(prefix="/budgets", tags=["budgets"])
 
@@ -30,6 +31,7 @@ def _to_read(budget: Budget) -> BudgetRead:
 async def read_budgets(
     session: AsyncSession = Depends(get_session), current_user: User = Depends(get_current_user)
 ) -> list[BudgetRead]:
+    await refresh_goal_plan(session, current_user.id)
     return [_to_read(budget) for budget in await list_budgets(session, current_user.id)]
 
 
@@ -40,6 +42,8 @@ async def read_budget_status(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> BudgetStatusResponse:
+    # A goal plan follows the cushion's balance, which moves with transactions.
+    await refresh_goal_plan(session, current_user.id)
     return await get_budget_status(session, year, month, current_user.id)
 
 
