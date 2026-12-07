@@ -12,12 +12,16 @@ interface IncomeSummaryCardProps {
   income: string | null;
   /** Sum of every budget's monthly limit. */
   plannedTotal: string;
+  /** Sum of the fixed budgets, taken off the income first. */
+  fixedTotal: string;
+  /** What the percent budgets share: income minus the fixed ones. */
+  percentBase: string | null;
 }
 
 /** The income line above the budgets: how much comes in a month, how much
  * of it the budgets take, and what is left (or missing). The income is
  * edited right here; the server then re-derives every percent budget. */
-export function IncomeSummaryCard({ income, plannedTotal }: IncomeSummaryCardProps) {
+export function IncomeSummaryCard({ income, plannedTotal, fixedTotal, percentBase }: IncomeSummaryCardProps) {
   const { t, language } = useTranslation();
   const updateSettings = useUpdateAppSettings();
   const [editing, setEditing] = useState(false);
@@ -131,6 +135,14 @@ export function IncomeSummaryCard({ income, plannedTotal }: IncomeSummaryCardPro
                 : t("budget.income.exact")}
           </span>
         </div>
+        {Number(fixedTotal) > 0 && (
+          <p className="text-xs text-text-muted">
+            {t("budget.income.split", {
+              fixed: formatCurrency(Number(fixedTotal)),
+              base: formatCurrency(Number(percentBase ?? 0)),
+            })}
+          </p>
+        )}
       </CardContent>
     </Card>
   );

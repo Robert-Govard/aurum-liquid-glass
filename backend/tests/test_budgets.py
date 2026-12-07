@@ -424,7 +424,10 @@ async def test_status_reports_income_and_planned_total(client: AsyncClient, cate
     body = (await client.get("/budgets/status", params={"year": 2026, "month": 8})).json()
 
     assert money(body["monthly_income"]) == Decimal("2000.00")
-    assert money(body["planned_total"]) == Decimal("1500.00")
+    # 25% of what the fixed 1000 leaves (1000) = 250; 1000 + 250.
+    assert money(body["planned_total"]) == Decimal("1250.00")
+    assert money(body["fixed_total"]) == Decimal("1000.00")
+    assert money(body["percent_base"]) == Decimal("1000.00")
     by_name = {item["category_name"]: item for item in body["items"]}
     assert money(by_name["Groceries"]["percent_of_income"]) == Decimal("25")
     assert by_name["Dining Out"]["percent_of_income"] is None
@@ -441,3 +444,83 @@ async def test_income_change_does_not_touch_other_users(client: AsyncClient, cat
 
     b_budget = (await client.get("/budgets", headers=b_headers)).json()[0]
     assert money(b_budget["monthly_limit"]) == Decimal("100.00")
+
+
+# --- Percent budgets share what the fixed budgets leave of the income -------
+
+
+async def _limits(client: AsyncClient) -> dict[str, Decimal]:
+    return {b["category_name"]: money(b["monthly_limit"]) for b in (await client.get("/budgets")).json()}
+
+
+async def test_percent_budgets_share_income_left_after_fixed(client: AsyncClient, categories):
+    await _set_income(client, "10000.00")
+    await client.post("/budgets", json={"category_id": categories["Dining Out"]["id"], "monthly_limit": "3000.00"})
+    await client.post("/budgets", json={"category_id": categories["Transportation"]["id"], "monthly_limit": "1000.00"})
+
+    created = await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "40"})
+
+    assert created.status_code == 201, created.text
+    # 10000 - 3000 - 1000 = 6000; 40% of it.
+    assert money(created.json()["monthly_limit"]) == Decimal("2400.00")
+
+
+async def test_fixed_budget_changes_redistribute_percent_budgets(client: AsyncClient, categories):
+    await _set_income(client, "10000.00")
+    await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "40"})
+    assert (await _limits(client))["Groceries"] == Decimal("4000.00")
+
+    # A new fixed budget shrinks what the percents share.
+    dining = (
+        await client.post("/budgets", json={"category_id": categories["Dining Out"]["id"], "monthly_limit": "2000.00"})
+    ).json()["id"]
+    assert (await _limits(client))["Groceries"] == Decimal("3200.00")
+
+    # Changing its amount re-derives them again.
+    await client.patch(f"/budgets/{dining}", json={"monthly_limit": "3000.00"})
+    assert (await _limits(client))["Groceries"] == Decimal("2800.00")
+
+    # A percent budget turned fixed leaves the share too.
+    await client.post("/budgets", json={"category_id": categories["Transportation"]["id"], "percent": "10"})
+    transport = next(b for b in (await client.get("/budgets")).json() if b["category_name"] == "Transportation")
+    assert money(transport["monthly_limit"]) == Decimal("700.00")
+    await client.patch(f"/budgets/{transport['id']}", json={"monthly_limit": "500.00"})
+    assert (await _limits(client))["Groceries"] == Decimal("2600.00")
+
+    # Deleting a fixed budget gives its amount back to the share.
+    await client.delete(f"/budgets/{dining}")
+    assert (await _limits(client))["Groceries"] == Decimal("3800.00")
+
+
+async def test_income_change_shares_what_fixed_leave(client: AsyncClient, categories):
+    await _set_income(client, "10000.00")
+    await client.post("/budgets", json={"category_id": categories["Dining Out"]["id"], "monthly_limit": "4000.00"})
+    await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "25"})
+
+    await _set_income(client, "40000.00")
+
+    limits = await _limits(client)
+    assert limits["Dining Out"] == Decimal("4000.00")
+    assert limits["Groceries"] == Decimal("9000.00")  # 25% of 36000
+
+
+async def test_fixed_over_income_leaves_percent_budgets_at_zero(client: AsyncClient, categories):
+    await _set_income(client, "1000.00")
+    await client.post("/budgets", json={"category_id": categories["Dining Out"]["id"], "monthly_limit": "1500.00"})
+
+    created = await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "50"})
+
+    assert created.status_code == 201, created.text
+    assert money(created.json()["monthly_limit"]) == Decimal("0")
+    status = (await client.get("/budgets/status", params={"year": 2026, "month": 8})).json()
+    assert money(status["percent_base"]) == Decimal("0")
+
+
+async def test_fixed_budgets_without_income_do_not_recalc(client: AsyncClient, categories):
+    await _set_income(client, "10000.00")
+    await client.post("/budgets", json={"category_id": categories["Groceries"]["id"], "percent": "10"})
+    await _set_income(client, None)
+
+    await client.post("/budgets", json={"category_id": categories["Dining Out"]["id"], "monthly_limit": "5000.00"})
+
+    assert (await _limits(client))["Groceries"] == Decimal("1000.00")

@@ -65,7 +65,14 @@ export function BudgetPage() {
         <YearSelector years={years ?? [now.getFullYear()]} year={year} onChange={setYear} />
       </div>
 
-      {status && <IncomeSummaryCard income={status.monthly_income} plannedTotal={status.planned_total} />}
+      {status && (
+        <IncomeSummaryCard
+          income={status.monthly_income}
+          plannedTotal={status.planned_total}
+          fixedTotal={status.fixed_total}
+          percentBase={status.percent_base}
+        />
+      )}
 
       <Card>
         <CardHeader>
@@ -89,6 +96,7 @@ export function BudgetPage() {
         onClose={() => setModalOpen(false)}
         budget={editingBudget}
         excludeCategoryIds={budgets?.map((budget) => budget.category_id) ?? []}
+        percentBase={status?.percent_base ?? null}
       />
     </div>
   );

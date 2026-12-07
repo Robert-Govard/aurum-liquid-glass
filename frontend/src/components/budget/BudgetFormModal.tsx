@@ -20,9 +20,12 @@ interface BudgetFormModalProps {
   /** Expense categories that already have a budget — excluded from the
    * create picker since each category can only carry one budget. */
   excludeCategoryIds: number[];
+  /** What percent budgets share (income minus fixed budgets); null = no
+   * income. Used for the "= N ₽" hint. */
+  percentBase: string | null;
 }
 
-export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: BudgetFormModalProps) {
+export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds, percentBase }: BudgetFormModalProps) {
   const { t, language } = useTranslation();
   const { data: categories } = useCategories();
   const { data: accounts } = useAccounts();
@@ -62,7 +65,15 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
         budget.percent != null
           ? String(Number(budget.percent))
           : income
-            ? String(Number(((Number(budget.monthly_limit) / income) * 100).toFixed(2)))
+            ? // Its share of what the percents would share once it is one of them.
+              String(
+                Number(
+                  (
+                    (Number(budget.monthly_limit) / (Number(percentBase ?? income) + Number(budget.monthly_limit))) *
+                    100
+                  ).toFixed(2),
+                ),
+              )
             : "",
       );
       setAccountId(budget.account_id != null ? String(budget.account_id) : "");
@@ -78,9 +89,13 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
     setError(null);
     // availableCategories is derived from `categories`, not a stable dep — only re-run on open/budget change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, budget, income]);
+  }, [open, budget, income, percentBase]);
 
   const isSaving = createBudget.isPending || updateBudget.isPending;
+  // A fixed budget switched to a percent stops counting as fixed, so its
+  // own amount joins the base the percents share.
+  const hintBase =
+    Number(percentBase ?? income ?? 0) + (budget && budget.percent == null ? Number(budget.monthly_limit) : 0);
   // The amount field is validated (and sent) for a new budget, or once edited.
   const amountActive = !budget || amountTouched;
 
@@ -170,7 +185,8 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
             </div>
             <p className="mt-1 text-xs text-text-muted">
               {t("budget.form.percentHint", {
-                amount: formatCurrency(Math.round(income * (Number(percent) || 0)) / 100),
+                amount: formatCurrency(Math.round(hintBase * (Number(percent) || 0)) / 100),
+                base: formatCurrency(hintBase),
               })}
             </p>
           </div>

@@ -3,7 +3,8 @@ from decimal import Decimal
 from pydantic import BaseModel, Field
 
 
-# Share of AppSettings.monthly_income, as stored (Numeric 5,2).
+# Share of AppSettings.monthly_income, as stored (Numeric 5,2) — of what the
+# fixed budgets leave of it (budget_service.percent_base).
 Percent = Field(default=None, gt=0, le=100, max_digits=5, decimal_places=2)
 
 
@@ -77,3 +78,8 @@ class BudgetStatusResponse(BaseModel):
     # show "distributed X of Y, Z left / Z short".
     monthly_income: Decimal | None = None
     planned_total: Decimal = Decimal("0")
+    # Fixed budgets are taken off the income first; percent budgets share
+    # the rest (percent_base = income - fixed_total, never below 0; None
+    # without an income).
+    fixed_total: Decimal = Decimal("0")
+    percent_base: Decimal | None = None

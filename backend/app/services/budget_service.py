@@ -71,8 +71,24 @@ async def _balances_at(session: AsyncSession, account_ids: set[int], end: date) 
 
 def limit_from_percent(income: Decimal, percent: Decimal) -> Decimal:
     """The monthly limit a `percent` share of `income` gives, to the kopeck
-    (half up: 10001 × 50% = 5000.50, 20000 × 33.33% = 6666.00)."""
+    (half up: 10001 × 50% = 5000.50, 20000 × 33.33% = 6666.00). `income` is
+    the base the percents share — see percent_base()."""
     return (income * percent / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+async def fixed_total(session: AsyncSession, user_id: int) -> Decimal:
+    """Sum of this user's fixed budgets (percent IS NULL): the constant
+    payments taken off the income before the percents share the rest."""
+    stmt = scoped(select(func.coalesce(func.sum(Budget.monthly_limit), 0)), Budget, user_id).where(
+        Budget.percent.is_(None)
+    )
+    return Decimal((await session.execute(stmt)).scalar_one())
+
+
+async def percent_base(session: AsyncSession, user_id: int, income: Decimal) -> Decimal:
+    """What percent budgets share: the income minus the fixed budgets, never
+    below 0 (fixed costs over the income leave the percents nothing)."""
+    return max(Decimal("0"), income - await fixed_total(session, user_id))
 
 
 async def _income_or_400(session: AsyncSession, user_id: int) -> Decimal:
@@ -83,11 +99,22 @@ async def _income_or_400(session: AsyncSession, user_id: int) -> Decimal:
 
 
 async def recalc_percent_budgets(session: AsyncSession, user_id: int, income: Decimal) -> None:
-    """Re-derive every percent budget's limit after the income changed.
-    Only this user's budgets; the caller commits."""
+    """Re-derive every percent budget's limit after the income or a fixed
+    budget changed: each gets its share of percent_base(). Only this user's
+    budgets; the caller commits."""
+    await session.flush()
+    base = await percent_base(session, user_id, income)
     result = await session.execute(scoped(select(Budget), Budget, user_id).where(Budget.percent.is_not(None)))
     for budget in result.scalars():
-        budget.monthly_limit = limit_from_percent(income, budget.percent)
+        budget.monthly_limit = limit_from_percent(base, budget.percent)
+
+
+async def _redistribute(session: AsyncSession, user_id: int) -> None:
+    """After any budget change: re-share what the fixed budgets leave among
+    the percent budgets. Without an income there is nothing to share."""
+    income = (await get_or_create_app_settings(session, user_id)).monthly_income
+    if income is not None:
+        await recalc_percent_budgets(session, user_id, income)
 
 
 async def list_budgets(session: AsyncSession, user_id: int) -> list[Budget]:
@@ -107,7 +134,9 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
     await _check_account(session, payload.account_id, user_id)
 
     if payload.percent is not None:
-        monthly_limit = limit_from_percent(await _income_or_400(session, user_id), payload.percent)
+        # Provisional; _redistribute below sets the real share.
+        await _income_or_400(session, user_id)
+        monthly_limit = Decimal("0")
     elif payload.monthly_limit is not None:
         monthly_limit = payload.monthly_limit
     else:
@@ -121,6 +150,7 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
         user_id=user_id,
     )
     session.add(budget)
+    await _redistribute(session, user_id)
     await session.commit()
     refreshed = await session.execute(select(Budget).options(*_EAGER).where(Budget.id == budget.id))
     return refreshed.scalar_one()
@@ -129,7 +159,8 @@ async def create_budget(session: AsyncSession, payload: BudgetCreate, user_id: i
 async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUpdate, user_id: int) -> Budget:
     budget = await get_owned_or_404(session, Budget, budget_id, user_id, detail="Budget not found")
     if payload.percent is not None:
-        budget.monthly_limit = limit_from_percent(await _income_or_400(session, user_id), payload.percent)
+        # The limit is set by _redistribute below, from the new share.
+        await _income_or_400(session, user_id)
         budget.percent = payload.percent
     elif payload.monthly_limit is not None:
         # A fixed amount again: it no longer follows the income.
@@ -143,6 +174,7 @@ async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUp
     if "account_id" in payload.model_fields_set:
         await _check_account(session, payload.account_id, user_id)
         budget.account_id = payload.account_id
+    await _redistribute(session, user_id)
     await session.commit()
     refreshed = await session.execute(select(Budget).options(*_EAGER).where(Budget.id == budget_id))
     return refreshed.scalar_one()
@@ -151,6 +183,7 @@ async def update_budget(session: AsyncSession, budget_id: int, payload: BudgetUp
 async def delete_budget(session: AsyncSession, budget_id: int, user_id: int) -> None:
     budget = await get_owned_or_404(session, Budget, budget_id, user_id, detail="Budget not found")
     await session.delete(budget)
+    await _redistribute(session, user_id)
     await session.commit()
 
 
@@ -159,8 +192,11 @@ async def get_budget_status(session: AsyncSession, year: int, month: int, user_i
 
     budgets = await list_budgets(session, user_id)
     income = (await get_or_create_app_settings(session, user_id)).monthly_income
+    fixed = sum((budget.monthly_limit for budget in budgets if budget.percent is None), Decimal("0"))
     if not budgets:
-        return BudgetStatusResponse(year=year, month=month, items=[], monthly_income=income)
+        return BudgetStatusResponse(
+            year=year, month=month, items=[], monthly_income=income, percent_base=income
+        )
 
     # A budget on a top-level category covers its subcategories too — the
     # same rollup the Dashboard breakdown and the category report already do
@@ -245,4 +281,6 @@ async def get_budget_status(session: AsyncSession, year: int, month: int, user_i
         items=items,
         monthly_income=income,
         planned_total=sum((budget.monthly_limit for budget in budgets), Decimal("0")),
+        fixed_total=fixed,
+        percent_base=max(Decimal("0"), income - fixed) if income is not None else None,
     )

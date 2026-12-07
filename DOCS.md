@@ -454,12 +454,15 @@ category can have at most one budget).
 Instead of `monthly_limit` you can send `"percent": 25` (0–100, two decimals).
 
 **Budgets from the monthly income.** With `monthly_income` set in [Settings](#settings), a budget can
-be a share of it: the server stores `monthly_limit = income × percent / 100` (rounded half up to the
-kopeck) and re-derives it for every percent budget whenever the income changes. Without an income a
-`percent` budget is rejected with `400`. Clearing the income keeps the last limits. Budgets keep
+be a share of it. Fixed budgets (`percent: null`) come off the income first; percent budgets share
+the rest: `monthly_limit = (income − sum of fixed limits) × percent / 100` (rounded half up to the
+kopeck, base never below 0). The server re-derives every percent budget whenever the income changes
+and after any budget is created, changed or deleted. Without an income a `percent` budget is rejected
+with `400`, and nothing is re-derived. Clearing the income keeps the last limits. Budgets keep
 returning `percent` (`null` = fixed amount); the status returns it as `percent_of_income` (the item's
-`percent` is "% of the limit spent"), plus `monthly_income` and `planned_total` (the sum of all
-limits) for the "distributed / left / short" line above the list.
+`percent` is "% of the limit spent"), plus `monthly_income`, `planned_total` (the sum of all
+limits), `fixed_total` (the sum of fixed limits) and `percent_base` (`income − fixed_total`, `null`
+without an income) for the summary line above the list.
 
 **Envelope budgets.** A budget can be linked to an account (`account_id`). Money moved there by a
 transfer isn't spending, so the spent figure alone would stay at zero; for a linked budget the

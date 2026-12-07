@@ -458,6 +458,10 @@ export interface BudgetStatusResponse {
    * budget limits. */
   monthly_income: string | null;
   planned_total: string;
+  /** Fixed budgets come off the income first; percent budgets share the
+   * rest (percent_base = income - fixed_total, >= 0; null without income). */
+  fixed_total: string;
+  percent_base: string | null;
 }
 
 export interface AdviceItem {
