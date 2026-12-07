@@ -530,3 +530,113 @@ async def test_preview_ignores_archived_remainder_account(client: AsyncClient):
     assert result["remainder_account_id"] is None
     assert money(result["remainder"]) == money(0)
     assert money(result["unallocated"]) == money(30)
+
+
+# --- Plan taken from the account's budget (amount_from_budget) --------------
+
+
+async def _budget(client: AsyncClient, category_id: int, account_id: int, **limit) -> int:
+    resp = await client.post("/budgets", json={"category_id": category_id, "account_id": account_id, **limit})
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+async def _create(client: AsyncClient, payload: dict) -> int:
+    resp = await client.post("/allocation/profiles", json=payload)
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+async def _preview_line(client: AsyncClient, profile_id: int, amount: str = "1000") -> dict:
+    resp = await client.post("/allocation/preview", json={"profile_id": profile_id, "amount": amount})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["lines"][0]
+
+
+async def test_plan_fill_rule_takes_amount_from_budget(client: AsyncClient, categories):
+    a = await _account(client, "Envelope A")
+    await _budget(client, categories["Groceries"]["id"], a, monthly_limit="600.00")
+    profile_id = await _create(client, _plan_profile([{"account_id": a, "amount_from_budget": True}]))
+
+    line = await _preview_line(client, profile_id)
+
+    assert money(line["planned"]) == money("600")
+    assert money(line["suggested"]) == money("600")
+    assert line["planned_from_budget"] is True
+    rule = (await client.get("/allocation/profiles")).json()[0]["rules"][0]
+    assert rule["amount_from_budget"] is True
+
+
+async def test_budget_plan_follows_income(client: AsyncClient, categories):
+    a = await _account(client, "Envelope A")
+    await client.patch("/settings", json={"monthly_income": "1000.00"})
+    await _budget(client, categories["Groceries"]["id"], a, percent="50")
+    profile_id = await _create(client, _plan_profile([{"account_id": a, "amount_from_budget": True}]))
+    assert money((await _preview_line(client, profile_id, "5000"))["planned"]) == money("500")
+
+    await client.patch("/settings", json={"monthly_income": "2000.00"})
+
+    assert money((await _preview_line(client, profile_id, "5000"))["planned"]) == money("1000")
+
+
+async def test_budget_rule_falls_back_to_amount(client: AsyncClient):
+    a = await _account(client, "Envelope A")
+    profile_id = await _create(
+        client, _plan_profile([{"account_id": a, "amount_from_budget": True, "amount": "300"}])
+    )
+
+    line = await _preview_line(client, profile_id)
+
+    assert money(line["planned"]) == money("300")
+    assert line["planned_from_budget"] is False
+
+
+async def test_budget_rule_without_budget_or_amount_gets_nothing(client: AsyncClient):
+    a = await _account(client, "Envelope A")
+    b = await _account(client, "Envelope B")
+    profile_id = await _create(
+        client,
+        _plan_profile([{"account_id": a, "amount_from_budget": True}, {"account_id": b, "amount": "200"}]),
+    )
+
+    resp = await client.post("/allocation/preview", json={"profile_id": profile_id, "amount": "1000"})
+
+    assert resp.status_code == 200, resp.text
+    first, second = resp.json()["lines"]
+    assert money(first["suggested"]) == money("0")
+    assert money(second["suggested"]) == money("200")
+
+
+async def test_budget_rule_two_budgets_same_account_uses_lowest_id(client: AsyncClient, categories):
+    a = await _account(client, "Envelope A")
+    await _budget(client, categories["Groceries"]["id"], a, monthly_limit="100.00")
+    await _budget(client, categories["Dining Out"]["id"], a, monthly_limit="900.00")
+    profile_id = await _create(client, _plan_profile([{"account_id": a, "amount_from_budget": True}]))
+
+    assert money((await _preview_line(client, profile_id))["planned"]) == money("100")
+
+
+async def test_plan_fill_rule_without_amount_still_rejected_unless_from_budget(client: AsyncClient):
+    a = await _account(client, "Envelope A")
+
+    resp = await client.post("/allocation/profiles", json=_plan_profile([{"account_id": a}]))
+
+    assert resp.status_code == 400
+
+
+async def test_budget_rule_ignores_another_users_budget(client: AsyncClient, categories):
+    a = await _account(client, "Envelope A")
+    profile_id = await _create(
+        client, _plan_profile([{"account_id": a, "amount_from_budget": True, "amount": "300"}])
+    )
+    b_headers = auth_headers((await register_user(client, "allocbudget@example.com"))["access_token"])
+    b_account = await _account(client, "B envelope", headers=b_headers)
+    b_groceries = next(
+        c for c in (await client.get("/categories", headers=b_headers)).json() if c["name"] == "Groceries"
+    )["id"]
+    await client.post(
+        "/budgets", json={"category_id": b_groceries, "account_id": b_account, "monthly_limit": "999.00"},
+        headers=b_headers,
+    )
+
+    assert money((await _preview_line(client, profile_id))["planned"]) == money("300")

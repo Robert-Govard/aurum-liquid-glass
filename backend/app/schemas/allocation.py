@@ -16,6 +16,10 @@ class AllocationRuleInput(BaseModel):
     # columns (Numeric 14,2 / 5,2), so what's validated is what gets stored.
     amount: Decimal | None = Field(default=None, max_digits=14, decimal_places=2)
     percent: Decimal | None = Field(default=None, max_digits=5, decimal_places=2)
+    # PLAN_FILL only: the plan is the budget of this account (its
+    # monthly_limit); `amount` is then optional and used only as a fallback
+    # when the account has no budget.
+    amount_from_budget: bool = False
 
 
 class AllocationProfileInput(BaseModel):
@@ -37,6 +41,7 @@ class AllocationRuleRead(BaseModel):
     amount: Decimal | None
     percent: Decimal | None
     sort_order: int
+    amount_from_budget: bool = False
 
 
 class AllocationProfileRead(BaseModel):
@@ -67,6 +72,8 @@ class AllocationPreviewLine(BaseModel):
     # Net transfers into the account during the month (in minus out).
     already: Decimal
     suggested: Decimal
+    # PLAN_FILL: `planned` came from the account's budget, not the rule.
+    planned_from_budget: bool = False
     # The account was archived after the profile was saved: it gets nothing
     # (its share flows on to the next rules / the remainder) until the rule
     # is changed.

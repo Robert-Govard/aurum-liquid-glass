@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.account import Account
 from app.models.allocation import AllocationProfile, AllocationRule
+from app.models.budget import Budget
 from app.models.enums import AllocationKind, TransactionType
 from app.models.goal import Goal, GoalContribution
 from app.models.transaction import Transaction
@@ -60,6 +61,7 @@ def to_read(profile: AllocationProfile) -> AllocationProfileRead:
                 amount=rule.amount,
                 percent=rule.percent,
                 sort_order=rule.sort_order,
+                amount_from_budget=rule.amount_from_budget,
             )
             for rule in profile.rules
         ],
@@ -87,6 +89,10 @@ async def _validate(session: AsyncSession, payload: AllocationProfileInput, user
         if rule.goal_id is not None:
             await get_owned_or_404(session, Goal, rule.goal_id, user_id, detail="Goal not found")
         if payload.kind == AllocationKind.PLAN_FILL:
+            # A rule fed from the budget may leave its own amount empty (it is
+            # only a fallback then); a given amount must still be positive.
+            if rule.amount_from_budget and rule.amount is None:
+                continue
             if rule.amount is None or rule.amount <= 0:
                 raise HTTPException(status_code=400, detail="Every rule needs a monthly plan above zero")
         else:
@@ -107,6 +113,7 @@ def _build_rules(payload: AllocationProfileInput) -> list[AllocationRule]:
             goal_id=rule.goal_id,
             amount=rule.amount if is_plan else None,
             percent=None if is_plan else rule.percent,
+            amount_from_budget=is_plan and rule.amount_from_budget,
             sort_order=index,
         )
         for index, rule in enumerate(payload.rules)
@@ -198,6 +205,19 @@ def _month_bounds(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
 
 
+async def _budget_plans(session: AsyncSession, user_id: int) -> dict[int, Decimal]:
+    """account id -> monthly_limit of the budget linked to it (this user's
+    budgets only). Two budgets on one account: the lowest id wins, so the
+    answer is stable."""
+    stmt = (
+        scoped(select(Budget.account_id, Budget.monthly_limit), Budget, user_id)
+        .where(Budget.account_id.is_not(None))
+        .order_by(Budget.id.desc())
+    )
+    # Iterating newest first lets the lowest id overwrite the rest.
+    return {account_id: limit for account_id, limit in (await session.execute(stmt)).all()}
+
+
 def _floor(value: Decimal) -> Decimal:
     return value.quantize(Decimal("1"), rounding=ROUND_FLOOR)
 
@@ -209,6 +229,13 @@ async def preview_allocation(
     today = date.today()
     start, end = _month_bounds(payload.year or today.year, payload.month or today.month)
     already = await _net_transfers(session, [rule.account_id for rule in profile.rules], start, end, user_id)
+    budget_plans = await _budget_plans(session, user_id) if profile.kind == AllocationKind.PLAN_FILL else {}
+
+    def plan_of(rule: AllocationRule) -> tuple[Decimal | None, bool]:
+        """(the rule's effective monthly plan, whether it came from a budget)."""
+        if rule.amount_from_budget and rule.account_id in budget_plans:
+            return budget_plans[rule.account_id], True
+        return rule.amount, False
 
     left = payload.amount
     suggested: list[Decimal] = []
@@ -217,7 +244,7 @@ async def preview_allocation(
             # Archived after the profile was saved — apply would 404 on it.
             give = Decimal("0")
         elif profile.kind == AllocationKind.PLAN_FILL:
-            need = max(Decimal("0"), (rule.amount or Decimal("0")) - already[rule.account_id])
+            need = max(Decimal("0"), (plan_of(rule)[0] or Decimal("0")) - already[rule.account_id])
             give = min(need, left)
         else:
             give = min(_floor(payload.amount * (rule.percent or Decimal("0")) / 100), left)
@@ -249,7 +276,8 @@ async def preview_allocation(
                 account_id=rule.account_id,
                 account_name=rule.account.name,
                 goal_id=rule.goal_id,
-                planned=rule.amount if profile.kind == AllocationKind.PLAN_FILL else None,
+                planned=plan_of(rule)[0] if profile.kind == AllocationKind.PLAN_FILL else None,
+                planned_from_budget=profile.kind == AllocationKind.PLAN_FILL and plan_of(rule)[1],
                 percent=rule.percent if profile.kind == AllocationKind.PERCENT else None,
                 already=already[rule.account_id],
                 suggested=give,
