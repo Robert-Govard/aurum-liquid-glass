@@ -8,6 +8,8 @@ function useInvalidateBudgets() {
     queryClient.invalidateQueries({ queryKey: ["budgets"] });
     queryClient.invalidateQueries({ queryKey: ["budget-status"] });
     queryClient.invalidateQueries({ queryKey: ["financial-alerts"] });
+    // A budget's limit can be a from-budget allocation rule's plan.
+    queryClient.invalidateQueries({ queryKey: ["allocation-preview"] });
   };
 }
 

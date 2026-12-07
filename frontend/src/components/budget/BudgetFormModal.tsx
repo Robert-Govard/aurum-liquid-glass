@@ -35,6 +35,9 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
   const [categoryId, setCategoryId] = useState("");
   const [monthlyLimit, setMonthlyLimit] = useState("");
   const [percent, setPercent] = useState("");
+  // Editing: the amount is sent only once the user changes it, so saving
+  // just a new account never re-derives (and so never shifts) the limit.
+  const [amountTouched, setAmountTouched] = useState(false);
   // "" = no envelope account: the bar shows spending only.
   const [accountId, setAccountId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +52,8 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
       setCategoryId(String(budget.category_id));
       setMonthlyLimit(budget.monthly_limit);
       // A fixed budget opened while an income is set starts from the share
-      // its current amount already is, so saving it changes nothing.
+      // its current amount already is; it is only a starting point — the
+      // amount is sent only if the user edits it (see amountTouched).
       setPercent(
         budget.percent != null
           ? String(Number(budget.percent))
@@ -64,19 +68,22 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
       setPercent("");
       setAccountId("");
     }
+    setAmountTouched(false);
     setError(null);
     // availableCategories is derived from `categories`, not a stable dep — only re-run on open/budget change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, budget, income]);
 
   const isSaving = createBudget.isPending || updateBudget.isPending;
+  // The amount field is validated (and sent) for a new budget, or once edited.
+  const amountActive = !budget || amountTouched;
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
 
     const linkedAccount = accountId ? Number(accountId) : null;
-    const amount = income ? { percent } : { monthly_limit: monthlyLimit };
+    const amount = !amountActive ? {} : income ? { percent } : { monthly_limit: monthlyLimit };
     try {
       if (budget) {
         await updateBudget.mutateAsync({
@@ -124,12 +131,15 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
                 id="budget-percent"
                 type="number"
                 step="0.01"
-                min="0.01"
-                max="100"
+                min={amountActive ? "0.01" : undefined}
+                max={amountActive ? "100" : undefined}
                 inputMode="decimal"
-                required
+                required={amountActive}
                 value={percent}
-                onChange={(event) => setPercent(event.target.value)}
+                onChange={(event) => {
+                  setPercent(event.target.value);
+                  setAmountTouched(true);
+                }}
                 className="pr-8"
               />
               <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-text-muted">
@@ -149,10 +159,13 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
               id="budget-limit"
               type="number"
               step="0.01"
-              min="0.01"
-              required
+              min={amountActive ? "0.01" : undefined}
+              required={amountActive}
               value={monthlyLimit}
-              onChange={(event) => setMonthlyLimit(event.target.value)}
+              onChange={(event) => {
+                setMonthlyLimit(event.target.value);
+                setAmountTouched(true);
+              }}
             />
           </div>
         )}

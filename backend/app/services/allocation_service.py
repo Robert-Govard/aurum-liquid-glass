@@ -231,11 +231,13 @@ async def preview_allocation(
     already = await _net_transfers(session, [rule.account_id for rule in profile.rules], start, end, user_id)
     budget_plans = await _budget_plans(session, user_id) if profile.kind == AllocationKind.PLAN_FILL else {}
 
-    def plan_of(rule: AllocationRule) -> tuple[Decimal | None, bool]:
-        """(the rule's effective monthly plan, whether it came from a budget)."""
+    def plan_of(rule: AllocationRule) -> tuple[Decimal, bool]:
+        """(the rule's effective monthly plan, whether it came from a budget).
+        A from-budget rule with no budget and no own amount plans 0, so the
+        line still reads as a plan rather than as a percent line."""
         if rule.amount_from_budget and rule.account_id in budget_plans:
             return budget_plans[rule.account_id], True
-        return rule.amount, False
+        return rule.amount or Decimal("0"), False
 
     left = payload.amount
     suggested: list[Decimal] = []
@@ -244,7 +246,7 @@ async def preview_allocation(
             # Archived after the profile was saved — apply would 404 on it.
             give = Decimal("0")
         elif profile.kind == AllocationKind.PLAN_FILL:
-            need = max(Decimal("0"), (plan_of(rule)[0] or Decimal("0")) - already[rule.account_id])
+            need = max(Decimal("0"), plan_of(rule)[0] - already[rule.account_id])
             give = min(need, left)
         else:
             give = min(_floor(payload.amount * (rule.percent or Decimal("0")) / 100), left)

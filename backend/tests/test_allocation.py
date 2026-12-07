@@ -605,6 +605,11 @@ async def test_budget_rule_without_budget_or_amount_gets_nothing(client: AsyncCl
     first, second = resp.json()["lines"]
     assert money(first["suggested"]) == money("0")
     assert money(second["suggested"]) == money("200")
+    # A plan_fill line always carries a plan: 0, never null (null means a
+    # percent line to the UI and would get the percent caption).
+    assert first["planned"] is not None
+    assert money(first["planned"]) == money("0")
+    assert first["planned_from_budget"] is False
 
 
 async def test_budget_rule_two_budgets_same_account_uses_lowest_id(client: AsyncClient, categories):

@@ -26,7 +26,8 @@ interface RuleRow {
   account_id: string;
   value: string;
   goal_id: string;
-  /** plan_fill: the plan is the account's budget, `value` is ignored. */
+  /** plan_fill: the plan is the account's budget; `value` is then only the
+   * fallback used while the account has no budget. */
   fromBudget: boolean;
 }
 
@@ -131,8 +132,9 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
             return {
               account_id: Number(rule.account_id),
               goal_id: rule.goal_id ? Number(rule.goal_id) : null,
-              // From the budget the own amount is only a fallback — not sent.
-              amount: isPlan && !fromBudget ? rule.value : null,
+              // From the budget the own amount is only a fallback — sent
+              // when filled in, so the plan survives the budget going away.
+              amount: isPlan && (!fromBudget || rule.value) ? rule.value : null,
               percent: isPlan ? null : rule.value,
               amount_from_budget: fromBudget,
             };
@@ -237,15 +239,11 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
                 </span>
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 pl-7 sm:grid-cols-2">
-                {form.kind === "plan_fill" && rule.fromBudget ? (
+                {form.kind === "plan_fill" && rule.fromBudget && budgetLimitByAccount.has(rule.account_id) ? (
                   <Input
                     readOnly
                     aria-label={t("allocation.form.planLabel")}
-                    value={
-                      budgetLimitByAccount.has(rule.account_id)
-                        ? formatCurrency(budgetLimitByAccount.get(rule.account_id)!)
-                        : t("allocation.form.noBudget")
-                    }
+                    value={formatCurrency(budgetLimitByAccount.get(rule.account_id)!)}
                     className="text-text-muted"
                   />
                 ) : (
@@ -257,7 +255,15 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
                     step="0.01"
                     max={form.kind === "percent" ? "100" : undefined}
                     aria-label={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
-                    placeholder={form.kind === "plan_fill" ? t("allocation.form.planLabel") : t("allocation.form.percentLabel")}
+                    placeholder={
+                      // From the budget, but the account has none: the own
+                      // amount is required so the plan is never silently 0.
+                      form.kind === "plan_fill"
+                        ? rule.fromBudget
+                          ? t("allocation.form.noBudget")
+                          : t("allocation.form.planLabel")
+                        : t("allocation.form.percentLabel")
+                    }
                     value={rule.value}
                     onChange={(event) => updateRule(index, { value: event.target.value })}
                   />

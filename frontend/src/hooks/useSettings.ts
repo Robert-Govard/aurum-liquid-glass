@@ -19,6 +19,8 @@ export function useUpdateAppSettings() {
         queryClient.invalidateQueries({ queryKey: ["budgets"] });
         queryClient.invalidateQueries({ queryKey: ["budget-status"] });
         queryClient.invalidateQueries({ queryKey: ["financial-alerts"] });
+        // ...and with them the plans of from-budget allocation rules.
+        queryClient.invalidateQueries({ queryKey: ["allocation-preview"] });
       }
     },
   });
