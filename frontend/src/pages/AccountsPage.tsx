@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { AccountList } from "@/components/accounts/AccountList";
+import { AccountBankGroups } from "@/components/accounts/AccountBankGroups";
 import { AccountFormModal } from "@/components/accounts/AccountFormModal";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Button } from "@/components/ui/Button";
@@ -84,7 +84,7 @@ export function AccountsPage() {
           {isLoading ? (
             <p className="py-10 text-center text-sm text-text-muted">{t("common.loading")}</p>
           ) : (
-            <AccountList
+            <AccountBankGroups
               items={accounts ?? []}
               onEdit={openEditModal}
               onToggleArchived={handleToggleArchived}

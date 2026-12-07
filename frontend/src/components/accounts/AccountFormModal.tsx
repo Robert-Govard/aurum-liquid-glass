@@ -6,6 +6,7 @@ import { Input, Label } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
 import { useCreateAccount, useUpdateAccount } from "@/hooks/useAccounts";
+import { KNOWN_BANKS, bankColor } from "@/lib/banks";
 import { useTranslation, type TranslationKey } from "@/lib/i18n";
 import type { AccountType, AccountWithBalance } from "@/types";
 
@@ -17,7 +18,7 @@ interface AccountFormModalProps {
 
 const ACCOUNT_TYPES: AccountType[] = ["checking", "savings", "credit_card", "cash", "investment", "other"];
 
-const EMPTY_FORM = { name: "", type: "checking" as AccountType, include_in_total: true };
+const EMPTY_FORM = { name: "", type: "checking" as AccountType, include_in_total: true, bank: "" };
 
 export function AccountFormModal({ open, onClose, account }: AccountFormModalProps) {
   const { t } = useTranslation();
@@ -31,7 +32,12 @@ export function AccountFormModal({ open, onClose, account }: AccountFormModalPro
     if (!open) return;
     setForm(
       account
-        ? { name: account.name, type: account.type, include_in_total: account.include_in_total }
+        ? {
+            name: account.name,
+            type: account.type,
+            include_in_total: account.include_in_total,
+            bank: account.bank ?? "",
+          }
         : EMPTY_FORM
     );
     setError(null);
@@ -82,6 +88,31 @@ export function AccountFormModal({ open, onClose, account }: AccountFormModalPro
               </option>
             ))}
           </Select>
+        </div>
+
+        <div>
+          <Label htmlFor="account-bank">{t("account.form.bankLabel")}</Label>
+          <div className="relative">
+            <span
+              className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+              style={{ backgroundColor: form.bank.trim() ? bankColor(form.bank) : "var(--surface-2)" }}
+            />
+            <Input
+              id="account-bank"
+              list="account-bank-options"
+              maxLength={60}
+              autoComplete="off"
+              placeholder={t("account.form.bankPlaceholder")}
+              value={form.bank}
+              onChange={(event) => setForm((prev) => ({ ...prev, bank: event.target.value }))}
+              className="pl-8"
+            />
+            <datalist id="account-bank-options">
+              {KNOWN_BANKS.map((bank) => (
+                <option key={bank.name} value={bank.name} />
+              ))}
+            </datalist>
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-3">

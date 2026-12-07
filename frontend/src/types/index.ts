@@ -10,6 +10,8 @@ export interface Account {
   currency: string;
   color: string | null;
   is_archived: boolean;
+  /** Bank the account is held at (groups the Accounts page); null = none. */
+  bank: string | null;
 }
 
 // The Accounts management page's shape — /api/accounts' own endpoints add a
@@ -28,6 +30,8 @@ export interface AccountInput {
   name: string;
   type: AccountType;
   include_in_total?: boolean;
+  /** Blank or null = no bank (the server trims and stores NULL). */
+  bank?: string | null;
 }
 
 export interface AdminUser {
