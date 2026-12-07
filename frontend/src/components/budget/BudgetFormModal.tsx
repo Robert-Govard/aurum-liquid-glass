@@ -3,6 +3,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { Switch } from "@/components/ui/Switch";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useCategories } from "@/hooks/useCategories";
 import { useCreateBudget, useUpdateBudget } from "@/hooks/useBudgets";
@@ -38,6 +39,9 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
   // Editing: the amount is sent only once the user changes it, so saving
   // just a new account never re-derives (and so never shifts) the limit.
   const [amountTouched, setAmountTouched] = useState(false);
+  // With an income set: a fixed amount (a constant payment, e.g. a gym
+  // subscription) instead of a share — it doesn't follow the income.
+  const [fixed, setFixed] = useState(false);
   // "" = no envelope account: the bar shows spending only.
   const [accountId, setAccountId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -62,11 +66,13 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
             : "",
       );
       setAccountId(budget.account_id != null ? String(budget.account_id) : "");
+      setFixed(budget.percent == null);
     } else {
       setCategoryId(availableCategories[0] ? String(availableCategories[0].id) : "");
       setMonthlyLimit("");
       setPercent("");
       setAccountId("");
+      setFixed(false);
     }
     setAmountTouched(false);
     setError(null);
@@ -83,7 +89,8 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
     setError(null);
 
     const linkedAccount = accountId ? Number(accountId) : null;
-    const amount = !amountActive ? {} : income ? { percent } : { monthly_limit: monthlyLimit };
+    const asPercent = income && !fixed;
+    const amount = !amountActive ? {} : asPercent ? { percent } : { monthly_limit: monthlyLimit };
     try {
       if (budget) {
         await updateBudget.mutateAsync({
@@ -123,7 +130,22 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
           )}
         </div>
 
-        {income ? (
+        {income && (
+          <label className="flex items-center gap-2 text-sm text-text-secondary">
+            <Switch
+              checked={fixed}
+              onChange={(checked) => {
+                setFixed(checked);
+                // Switching the mode is a change of the amount: it is sent.
+                setAmountTouched(true);
+              }}
+              aria-label={t("budget.form.fixedLabel")}
+            />
+            {t("budget.form.fixedLabel")}
+          </label>
+        )}
+
+        {income && !fixed ? (
           <div>
             <Label htmlFor="budget-percent">{t("budget.form.percentLabel")}</Label>
             <div className="relative">

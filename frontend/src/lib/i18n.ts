@@ -670,6 +670,7 @@ const ru = {
   "budget.income.exact": "Распределено всё",
   "budget.income.saveError": "Не удалось сохранить доход.",
   "budget.form.percentLabel": "Процент от дохода",
+  "budget.form.fixedLabel": "Фиксированная сумма — не зависит от дохода",
   "budget.form.percentHint": "= {{amount}} в месяц. Меняете доход — лимит пересчитается сам.",
   "budget.ofIncome": "{{percent}}% дохода",
 
@@ -1480,6 +1481,7 @@ const en: Record<keyof typeof ru, string> = {
   "budget.income.exact": "Everything is distributed",
   "budget.income.saveError": "Failed to save the income.",
   "budget.form.percentLabel": "Percent of income",
+  "budget.form.fixedLabel": "Fixed amount — doesn't follow the income",
   "budget.form.percentHint": "= {{amount}} a month. Change the income and the limit follows.",
   "budget.ofIncome": "{{percent}}% of income",
 
