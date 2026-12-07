@@ -124,3 +124,36 @@ async def test_account_can_be_created_excluded_from_total(client):
         )
     ).json()
     assert created["include_in_total"] is False
+
+
+async def test_account_bank_is_trimmed_and_optional(client):
+    with_bank = await client.post(
+        "/accounts", json={"name": "Card", "type": "checking", "currency": "RUB", "bank": "  Альфа-Банк "}
+    )
+    assert with_bank.status_code == 201, with_bank.text
+    assert with_bank.json()["bank"] == "Альфа-Банк"
+    without = await client.post("/accounts", json={"name": "Cash", "type": "cash", "currency": "RUB"})
+    assert without.json()["bank"] is None
+    listed = {a["id"]: a for a in (await client.get("/accounts")).json()}
+    assert listed[with_bank.json()["id"]]["bank"] == "Альфа-Банк"
+
+
+async def test_account_bank_blank_becomes_null(client):
+    account_id = (
+        await client.post("/accounts", json={"name": "Card", "type": "checking", "currency": "RUB", "bank": "Сбер"})
+    ).json()["id"]
+
+    blank = await client.patch(f"/accounts/{account_id}", json={"bank": "   "})
+    assert blank.status_code == 200, blank.text
+    assert blank.json()["bank"] is None
+
+    await client.patch(f"/accounts/{account_id}", json={"bank": "Сбер"})
+    cleared = await client.patch(f"/accounts/{account_id}", json={"bank": None})
+    assert cleared.json()["bank"] is None
+
+
+async def test_account_bank_max_length(client):
+    resp = await client.post(
+        "/accounts", json={"name": "Card", "type": "checking", "currency": "RUB", "bank": "Б" * 61}
+    )
+    assert resp.status_code == 422

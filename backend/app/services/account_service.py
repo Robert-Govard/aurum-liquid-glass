@@ -41,6 +41,7 @@ def _to_read(account: Account, balance: Decimal) -> AccountWithBalance:
         type=account.type,
         currency=account.currency,
         color=account.color,
+        bank=account.bank,
         is_archived=account.is_archived,
         include_in_total=account.include_in_total,
         balance=balance,
