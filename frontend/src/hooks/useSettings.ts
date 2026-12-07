@@ -11,9 +11,15 @@ export function useUpdateAppSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: Partial<AppSettings>) => updateSettings(input),
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
       queryClient.setQueryData(["settings"], data);
       setCurrency(data.currency);
+      // A new income re-derives percent budgets on the server.
+      if ("monthly_income" in input) {
+        queryClient.invalidateQueries({ queryKey: ["budgets"] });
+        queryClient.invalidateQueries({ queryKey: ["budget-status"] });
+        queryClient.invalidateQueries({ queryKey: ["financial-alerts"] });
+      }
     },
   });
 }

@@ -403,19 +403,26 @@ export interface Budget {
   category_color: string;
   category_icon: string | null;
   monthly_limit: string;
+  /** Share of the monthly income the limit is derived from; null = a fixed
+   * amount. The server keeps monthly_limit in sync with it. */
+  percent: string | null;
   /** Envelope account whose balance fills the bar; null = spending only. */
   account_id: number | null;
   account_name: string | null;
 }
 
+/** Send exactly one of monthly_limit (fixed) / percent (share of income). */
 export interface BudgetInput {
   category_id: number;
-  monthly_limit: string;
+  monthly_limit?: string;
+  percent?: string;
   account_id?: number | null;
 }
 
+/** monthly_limit alone = fixed amount again; percent = follow the income. */
 export interface BudgetUpdateInput {
-  monthly_limit: string;
+  monthly_limit?: string;
+  percent?: string | null;
   account_id: number | null;
 }
 
@@ -435,12 +442,18 @@ export interface BudgetStatus {
   account_id: number | null;
   account_name: string | null;
   account_balance: string | null;
+  /** Share of the monthly income this limit comes from; null = fixed. */
+  percent_of_income: string | null;
 }
 
 export interface BudgetStatusResponse {
   year: number;
   month: number;
   items: BudgetStatus[];
+  /** The income summary: monthly income (null = not set) and the sum of all
+   * budget limits. */
+  monthly_income: string | null;
+  planned_total: string;
 }
 
 export interface AdviceItem {
@@ -586,6 +599,8 @@ export interface AppSettings {
   risky_allocation_threshold_percent: number;
   idle_cash_threshold_amount: string;
   idle_cash_threshold_days: number;
+  /** Regular monthly income; percent budgets derive their limit from it. */
+  monthly_income: string | null;
 }
 
 export interface HealthStatus {

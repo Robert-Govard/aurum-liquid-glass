@@ -6,6 +6,8 @@ import { Select } from "@/components/ui/Select";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useCategories } from "@/hooks/useCategories";
 import { useCreateBudget, useUpdateBudget } from "@/hooks/useBudgets";
+import { useAppSettings } from "@/hooks/useSettings";
+import { formatCurrency } from "@/lib/format";
 import { useTranslation } from "@/lib/i18n";
 import { translateCategoryName } from "@/lib/categoryLabels";
 import type { Budget } from "@/types";
@@ -23,11 +25,16 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
   const { t, language } = useTranslation();
   const { data: categories } = useCategories();
   const { data: accounts } = useAccounts();
+  // With an income set, a budget is entered as a share of it and the server
+  // derives the limit; without one it stays a plain amount, as before.
+  const { data: settings } = useAppSettings();
+  const income = settings?.monthly_income ? Number(settings.monthly_income) : null;
   const createBudget = useCreateBudget();
   const updateBudget = useUpdateBudget();
 
   const [categoryId, setCategoryId] = useState("");
   const [monthlyLimit, setMonthlyLimit] = useState("");
+  const [percent, setPercent] = useState("");
   // "" = no envelope account: the bar shows spending only.
   const [accountId, setAccountId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,16 +48,26 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
     if (budget) {
       setCategoryId(String(budget.category_id));
       setMonthlyLimit(budget.monthly_limit);
+      // A fixed budget opened while an income is set starts from the share
+      // its current amount already is, so saving it changes nothing.
+      setPercent(
+        budget.percent != null
+          ? String(Number(budget.percent))
+          : income
+            ? String(Number(((Number(budget.monthly_limit) / income) * 100).toFixed(2)))
+            : "",
+      );
       setAccountId(budget.account_id != null ? String(budget.account_id) : "");
     } else {
       setCategoryId(availableCategories[0] ? String(availableCategories[0].id) : "");
       setMonthlyLimit("");
+      setPercent("");
       setAccountId("");
     }
     setError(null);
     // availableCategories is derived from `categories`, not a stable dep — only re-run on open/budget change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, budget]);
+  }, [open, budget, income]);
 
   const isSaving = createBudget.isPending || updateBudget.isPending;
 
@@ -59,16 +76,17 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
     setError(null);
 
     const linkedAccount = accountId ? Number(accountId) : null;
+    const amount = income ? { percent } : { monthly_limit: monthlyLimit };
     try {
       if (budget) {
         await updateBudget.mutateAsync({
           id: budget.id,
-          input: { monthly_limit: monthlyLimit, account_id: linkedAccount },
+          input: { ...amount, account_id: linkedAccount },
         });
       } else {
         await createBudget.mutateAsync({
           category_id: Number(categoryId),
-          monthly_limit: monthlyLimit,
+          ...amount,
           account_id: linkedAccount,
         });
       }
@@ -98,18 +116,46 @@ export function BudgetFormModal({ open, onClose, budget, excludeCategoryIds }: B
           )}
         </div>
 
-        <div>
-          <Label htmlFor="budget-limit">{t("budget.form.limitLabel")}</Label>
-          <Input
-            id="budget-limit"
-            type="number"
-            step="0.01"
-            min="0.01"
-            required
-            value={monthlyLimit}
-            onChange={(event) => setMonthlyLimit(event.target.value)}
-          />
-        </div>
+        {income ? (
+          <div>
+            <Label htmlFor="budget-percent">{t("budget.form.percentLabel")}</Label>
+            <div className="relative">
+              <Input
+                id="budget-percent"
+                type="number"
+                step="0.01"
+                min="0.01"
+                max="100"
+                inputMode="decimal"
+                required
+                value={percent}
+                onChange={(event) => setPercent(event.target.value)}
+                className="pr-8"
+              />
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-text-muted">
+                %
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-text-muted">
+              {t("budget.form.percentHint", {
+                amount: formatCurrency(Math.round(income * (Number(percent) || 0)) / 100),
+              })}
+            </p>
+          </div>
+        ) : (
+          <div>
+            <Label htmlFor="budget-limit">{t("budget.form.limitLabel")}</Label>
+            <Input
+              id="budget-limit"
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              value={monthlyLimit}
+              onChange={(event) => setMonthlyLimit(event.target.value)}
+            />
+          </div>
+        )}
 
         <div>
           <Label htmlFor="budget-account">{t("budget.form.accountLabel")}</Label>

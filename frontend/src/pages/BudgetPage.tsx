@@ -7,6 +7,7 @@ import { YearSelector } from "@/components/layout/YearSelector";
 import { AlertBanner } from "@/components/insights/AlertBanner";
 import { BudgetList } from "@/components/budget/BudgetList";
 import { BudgetFormModal } from "@/components/budget/BudgetFormModal";
+import { IncomeSummaryCard } from "@/components/budget/IncomeSummaryCard";
 import { useBudgets, useBudgetStatus, useDeleteBudget } from "@/hooks/useBudgets";
 import { useTransactionYears } from "@/hooks/useTransactions";
 import { useTranslation } from "@/lib/i18n";
@@ -40,6 +41,7 @@ export function BudgetPage() {
       category_color: item.category_color,
       category_icon: item.category_icon,
       monthly_limit: item.monthly_limit,
+      percent: item.percent_of_income,
       account_id: item.account_id,
       account_name: item.account_name,
     });
@@ -62,6 +64,8 @@ export function BudgetPage() {
         </div>
         <YearSelector years={years ?? [now.getFullYear()]} year={year} onChange={setYear} />
       </div>
+
+      {status && <IncomeSummaryCard income={status.monthly_income} plannedTotal={status.planned_total} />}
 
       <Card>
         <CardHeader>

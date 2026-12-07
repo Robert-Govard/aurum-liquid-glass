@@ -1,6 +1,6 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { getCategoryIcon } from "@/lib/icons";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, getIntlLocale } from "@/lib/format";
 import { useTranslation } from "@/lib/i18n";
 import { translateCategoryName } from "@/lib/categoryLabels";
 import type { BudgetStatus } from "@/types";
@@ -84,7 +84,7 @@ interface BudgetListProps {
 }
 
 export function BudgetList({ items, onEdit, onDelete }: BudgetListProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
 
   if (items.length === 0) {
     return <p className="py-10 text-center text-sm text-text-muted">{t("budget.empty")}</p>;
@@ -110,8 +110,13 @@ export function BudgetList({ items, onEdit, onDelete }: BudgetListProps) {
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
                 {translateCategoryName(item.category_name)}
               </span>
-              <span className="shrink-0 text-sm tabular-nums text-text-primary">
+              <span className="shrink-0 text-right text-sm tabular-nums text-text-primary">
                 {formatCurrency(bar.value)} <span className="text-text-muted">/ {formatCurrency(limit)}</span>
+                {item.percent_of_income != null && (
+                  <span className="block text-[11px] leading-tight text-text-muted">
+                    {t("budget.ofIncome", { percent: Number(item.percent_of_income).toLocaleString(getIntlLocale(language)) })}
+                  </span>
+                )}
               </span>
               <span className="flex shrink-0 gap-1">
                 <button
