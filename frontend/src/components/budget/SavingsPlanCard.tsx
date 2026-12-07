@@ -131,7 +131,7 @@ export function SavingsPlanCard({ budgets, percentBase }: SavingsPlanCardProps) 
                 <span className="block text-xs text-text-muted">
                   {preset
                     ? `${preset.business} / ${preset.cushion} / ${preset.life}`
-                    : t(`savings.modeHint.${option}`)}
+                    : t(option === "goal" ? "savings.modeHint.goal" : "savings.modeHint.manual")}
                 </span>
               </button>
             );
