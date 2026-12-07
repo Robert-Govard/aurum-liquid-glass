@@ -160,7 +160,8 @@ stored — there's no "set balance" endpoint.
   "name": "Checking",
   "type": "checking",
   "currency": "USD",
-  "color": "#4f46e5"
+  "color": "#4f46e5",
+  "bank": "Alfa-Bank"
 }
 ```
 
@@ -169,6 +170,8 @@ stored — there's no "set balance" endpoint.
 - `currency`: optional 3-letter code, defaults to `USD`. Purely a display label — not validated
   against ISO 4217 and not used for conversion.
 - `color`: optional hex color.
+- `bank`: optional bank name, up to 60 chars, free text. Trimmed; blank or `null` = no bank. The
+  Accounts page groups accounts by it (case-insensitive), each group with its own total.
 - `is_archived` (update only): archive/unarchive without deleting. An archived account is hidden
   from the default account list but its transactions and balance remain intact.
 
@@ -182,6 +185,8 @@ stored — there's no "set balance" endpoint.
   "currency": "USD",
   "color": "#4f46e5",
   "is_archived": false,
+  "bank": "Alfa-Bank",
+  "include_in_total": true,
   "balance": "1523.40"
 }
 ```
@@ -442,10 +447,19 @@ category can have at most one budget).
 | `GET` | `/budgets` | List all budgets. |
 | `GET` | `/budgets/status` | Budgets vs. actual spend for a month. `?year=&month=` (default: current month). |
 | `POST` | `/budgets` | Create a budget. `400` if the category already has one, or isn't an expense category. |
-| `PATCH` | `/budgets/{id}` | Update `monthly_limit` and, if present in the body, `account_id` (`null` unlinks; omitted keeps the link). `404` for an account that isn't yours. |
+| `PATCH` | `/budgets/{id}` | Partial update. `percent` = the limit follows the income from now on; `monthly_limit` without `percent` (or `percent: null`) = a fixed amount again; `account_id` if present (`null` unlinks; omitted keeps the link). `404` for an account that isn't yours. |
 | `DELETE` | `/budgets/{id}` | Delete a budget. |
 
 **Create body:** `{"category_id": 4, "monthly_limit": 500, "account_id": 7}` — `account_id` is optional.
+Instead of `monthly_limit` you can send `"percent": 25` (0–100, two decimals).
+
+**Budgets from the monthly income.** With `monthly_income` set in [Settings](#settings), a budget can
+be a share of it: the server stores `monthly_limit = income × percent / 100` (rounded half up to the
+kopeck) and re-derives it for every percent budget whenever the income changes. Without an income a
+`percent` budget is rejected with `400`. Clearing the income keeps the last limits. Budgets keep
+returning `percent` (`null` = fixed amount); the status returns it as `percent_of_income` (the item's
+`percent` is "% of the limit spent"), plus `monthly_income` and `planned_total` (the sum of all
+limits) for the "distributed / left / short" line above the list.
 
 **Envelope budgets.** A budget can be linked to an account (`account_id`). Money moved there by a
 transfer isn't spending, so the spent figure alone would stay at zero; for a linked budget the
@@ -535,6 +549,10 @@ already made this month count) · `percent` (each rule gets its share of the amo
 **Profile body:** `{"name": "Salary", "kind": "percent", "remainder_account_id": null, "rules":
 [{"account_id": 3, "percent": 60}, {"account_id": 4, "percent": 40, "goal_id": 1}]}`. Rule order is
 priority. `plan_fill` rules take `amount` (monthly plan), `percent` rules take `percent`.
+A `plan_fill` rule with `"amount_from_budget": true` takes its plan from the budget linked to its
+account (that budget's `monthly_limit`, lowest budget id if there are several); `amount` is then
+optional and used only when the account has no budget. The preview line says
+`planned_from_budget: true` when that happened.
 
 **Preview:** `{"profile_id": 1, "amount": 1000}` (optional `year`/`month` for `plan_fill`) →
 `lines[]` with `planned`/`percent`, `already`, `suggested`, plus `remainder` for the remainder
@@ -887,7 +905,8 @@ Single row, created automatically on first run — there's nothing to create, on
   "net_worth_decline_threshold_months": 2,
   "risky_allocation_threshold_percent": 20,
   "idle_cash_threshold_amount": "1000.00",
-  "idle_cash_threshold_days": 60
+  "idle_cash_threshold_days": 60,
+  "monthly_income": "5000.00"
 }
 ```
 
@@ -898,6 +917,8 @@ Single row, created automatically on first run — there's nothing to create, on
   before `risky_allocation_exceeded` fires (`1`–`100`).
 - `idle_cash_threshold_amount` / `idle_cash_threshold_days`: balance + days of no activity a
   depository account needs to hit before `idle_cash` fires.
+- `monthly_income`: regular monthly income (`> 0`, `null` = not set). Percent budgets derive their
+  limit from it; changing it re-derives them (see [Budgets](#budgets)).
 
 ## Backup & Restore
 
