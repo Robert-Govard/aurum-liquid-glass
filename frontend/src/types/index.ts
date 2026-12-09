@@ -699,6 +699,10 @@ export interface AllocationPreviewLine {
   percent: string | null;
   /** Net transfers into the account this month (in minus out). */
   already: string;
+  /** plan_fill, envelope with a fixed budget only: already paid in its category this month (any account). */
+  paid: string | null;
+  /** What counts toward the plan: `already`, or `paid` when larger. */
+  covered: string;
   suggested: string;
   /** Archived after the profile was saved — gets nothing until the rule is changed. */
   account_archived: boolean;

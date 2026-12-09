@@ -12,6 +12,10 @@ export interface AllocationLineView {
   planned: string | null;
   percent: string | null;
   already: string | null;
+  /** Fixed-budget envelopes: paid in the budget's category this month. */
+  paid?: string | null;
+  /** What counts toward the plan (falls back to `already`). */
+  covered?: string | null;
   isRemainder: boolean;
   account_archived: boolean;
   /** The plan comes from the account's budget. */
@@ -36,7 +40,10 @@ export function AllocationLines({ kind, lines, total, values, onChange }: Alloca
         const value = values[line.account_id] ?? "0";
         const added = Math.max(0, Number(value) || 0);
         const planned = Number(line.planned ?? 0);
-        const already = Number(line.already ?? 0);
+        // The bar starts from what already counts toward the plan: transfers,
+        // or a bill already paid this month for a fixed budget.
+        const already = Number(line.covered ?? line.already ?? 0);
+        const paid = Number(line.paid ?? 0);
         const after = already + added;
         const showPlan = kind === "plan_fill" && line.planned !== null;
         // Plan lines measure against the monthly plan; percent and remainder
@@ -87,6 +94,16 @@ export function AllocationLines({ kind, lines, total, values, onChange }: Alloca
                     style={{ width: `${addedFill}%`, backgroundColor: "var(--series-1)" }}
                   />
                 </span>
+              )}
+              {showPlan && paid > 0 && added === 0 && !line.account_archived && (
+                <p className="mt-1 ml-7 text-xs tabular-nums text-text-muted">
+                  {paid >= planned
+                    ? t("allocation.paidCovered", { amount: formatCurrency(paid) })
+                    : t("allocation.paidPart", {
+                        amount: formatCurrency(paid),
+                        left: formatCurrency(Math.max(0, planned - already)),
+                      })}
+                </p>
               )}
               {showPlan && added > 0 && !line.account_archived && (
                 <p className="mt-1 ml-7 text-xs tabular-nums text-text-muted">

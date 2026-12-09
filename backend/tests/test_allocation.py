@@ -645,3 +645,135 @@ async def test_budget_rule_ignores_another_users_budget(client: AsyncClient, cat
     )
 
     assert money((await _preview_line(client, profile_id))["planned"]) == money("300")
+
+
+# --- Fixed budgets: a bill already paid this month is not asked for again ----
+
+
+async def _expense(client: AsyncClient, account_id: int, category_id: int, amount: str, date: str = "2026-03-05") -> None:
+    resp = await client.post(
+        "/transactions",
+        json={
+            "account_id": account_id,
+            "category_id": category_id,
+            "type": "expense",
+            "amount": amount,
+            "description": "bill",
+            "date": date,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+
+
+async def _fixed_envelope_profile(client: AsyncClient, categories, limit: str = "1900.00") -> tuple[int, int, int]:
+    """(main account, envelope, profile) — the envelope has a fixed Health &
+    Fitness budget and is the profile's only rule."""
+    main = await _account(client, "Main")
+    envelope = await _account(client, "Health")
+    await _budget(client, categories["Health & Fitness"]["id"], envelope, monthly_limit=limit)
+    profile_id = await _create(client, _plan_profile([{"account_id": envelope, "amount_from_budget": True}]))
+    return main, envelope, profile_id
+
+
+async def test_fixed_budget_paid_from_other_account_counts_as_covered(client: AsyncClient, categories):
+    main, _, profile_id = await _fixed_envelope_profile(client, categories)
+    await _expense(client, main, categories["Health & Fitness"]["id"], "1900")
+
+    line = (await _preview(client, profile_id, "5000"))["lines"][0]
+
+    assert money(line["paid"]) == money(1900)
+    assert money(line["covered"]) == money(1900)
+    assert money(line["already"]) == money(0)
+    assert money(line["suggested"]) == money(0)
+
+
+async def test_fixed_budget_partly_paid_asks_for_the_rest(client: AsyncClient, categories):
+    main, _, profile_id = await _fixed_envelope_profile(client, categories)
+    await _expense(client, main, categories["Health & Fitness"]["id"], "500")
+    # Another month's payment must not count.
+    await _expense(client, main, categories["Health & Fitness"]["id"], "1900", date="2026-02-27")
+
+    line = (await _preview(client, profile_id, "5000"))["lines"][0]
+
+    assert money(line["paid"]) == money(500)
+    assert money(line["suggested"]) == money(1400)
+
+
+async def test_fixed_budget_topped_up_then_paid_from_envelope_counts_once(client: AsyncClient, categories):
+    main, envelope, profile_id = await _fixed_envelope_profile(client, categories)
+    await _transfer(client, main, envelope, "1000")
+    await _expense(client, envelope, categories["Health & Fitness"]["id"], "1000")
+
+    line = (await _preview(client, profile_id, "5000"))["lines"][0]
+
+    # max(transfers 1000, paid 1000), not their sum.
+    assert money(line["covered"]) == money(1000)
+    assert money(line["suggested"]) == money(900)
+
+
+async def test_fixed_budget_paid_in_subcategory_and_split_counts(client: AsyncClient, categories):
+    main, _, profile_id = await _fixed_envelope_profile(client, categories)
+    sub = await client.post(
+        "/categories",
+        json={"name": "Gym", "kind": "expense", "color": "#3b82f6", "parent_id": categories["Health & Fitness"]["id"]},
+    )
+    assert sub.status_code == 201, sub.text
+    gym = sub.json()["id"]
+    await _expense(client, main, gym, "700")
+    split = await client.post(
+        "/transactions",
+        json={
+            "account_id": main,
+            "type": "expense",
+            "amount": "1000",
+            "description": "receipt",
+            "date": "2026-03-06",
+            "splits": [
+                {"category_id": categories["Health & Fitness"]["id"], "amount": "400"},
+                {"category_id": gym, "amount": "600"},
+            ],
+        },
+    )
+    assert split.status_code == 201, split.text
+
+    line = (await _preview(client, profile_id, "5000"))["lines"][0]
+
+    # 700 in the subcategory + both split lines (400 + 600).
+    assert money(line["paid"]) == money(1700)
+    assert money(line["suggested"]) == money(200)
+
+
+async def test_percent_budget_ignores_payments(client: AsyncClient, categories):
+    main = await _account(client, "Main")
+    envelope = await _account(client, "Life")
+    await client.patch("/settings", json={"monthly_income": "1000.00"})
+    await _budget(client, categories["Groceries"]["id"], envelope, percent="50")
+    profile_id = await _create(client, _plan_profile([{"account_id": envelope, "amount_from_budget": True}]))
+    await _expense(client, main, categories["Groceries"]["id"], "300")
+
+    line = (await _preview(client, profile_id, "5000"))["lines"][0]
+
+    assert line["paid"] is None
+    assert money(line["covered"]) == money(0)
+    assert money(line["suggested"]) == money(500)
+
+
+async def test_fixed_budget_ignores_another_users_payments(client: AsyncClient, categories):
+    _, _, profile_id = await _fixed_envelope_profile(client, categories)
+    b_headers = auth_headers((await register_user(client, "allocpaid@example.com"))["access_token"])
+    b_account = await _account(client, "B main", headers=b_headers)
+    b_health = next(
+        c for c in (await client.get("/categories", headers=b_headers)).json() if c["name"] == "Health & Fitness"
+    )["id"]
+    resp = await client.post(
+        "/transactions",
+        json={"account_id": b_account, "category_id": b_health, "type": "expense", "amount": "1900",
+              "description": "bill", "date": "2026-03-05"},
+        headers=b_headers,
+    )
+    assert resp.status_code == 201, resp.text
+
+    line = (await _preview(client, profile_id, "5000"))["lines"][0]
+
+    assert money(line["paid"]) == money(0)
+    assert money(line["suggested"]) == money(1900)

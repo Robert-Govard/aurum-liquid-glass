@@ -583,8 +583,15 @@ account (that budget's `monthly_limit`, lowest budget id if there are several); 
 optional and used only when the account has no budget. The preview line says
 `planned_from_budget: true` when that happened.
 
+**Fixed budgets count payments.** When the account's budget is fixed (no percent of income — a
+constant bill such as a gym membership), expenses already paid this month in that budget's category
+(subcategories and split lines included, from any account) also count toward the plan: the line is
+covered by the larger of the net transfers and the payments, never their sum. A bill paid before the
+allocation is therefore not asked for again. Percent budgets ignore payments.
+
 **Preview:** `{"profile_id": 1, "amount": 1000}` (optional `year`/`month` for `plan_fill`) →
-`lines[]` with `planned`/`percent`, `already`, `suggested`, plus `remainder` for the remainder
+`lines[]` with `planned`/`percent`, `already` (net transfers), `paid` (fixed budgets only, else
+`null`), `covered` (what counts toward the plan), `suggested`, plus `remainder` for the remainder
 account and what stays on the source.
 
 **Apply:** `{"source_account_id": 1, "date": "2026-09-01", "note": "Salary",

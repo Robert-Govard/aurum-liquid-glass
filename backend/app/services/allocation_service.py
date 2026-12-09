@@ -7,6 +7,11 @@ Two kinds of profile (see models/enums.AllocationKind):
   up to their plan in priority order, counting what already reached each
   envelope this month as *net transfers* (in minus out), so moving money
   between envelopes is reflected and spending from an envelope is not.
+  Exception: an envelope with a *fixed* budget (a constant monthly payment,
+  e.g. a gym membership) also counts as covered by what was already paid
+  in that budget's category this month — the larger of the two wins (see
+  _fixed_budget_paid), so a bill paid before the allocation is not asked
+  for again.
 - PERCENT — every rule carries a share of the amount, floored to whole
   units; rounding leftovers and unassigned percent go to the remainder
   account (or are reported as unallocated).
@@ -23,9 +28,10 @@ from sqlalchemy.orm import selectinload
 from app.models.account import Account
 from app.models.allocation import AllocationProfile, AllocationRule
 from app.models.budget import Budget
+from app.models.category import Category
 from app.models.enums import AllocationKind, TransactionType
 from app.models.goal import Goal, GoalContribution
-from app.models.transaction import Transaction
+from app.models.transaction import Transaction, TransactionSplit
 from app.schemas.allocation import (
     AllocationApplyRequest,
     AllocationApplyResult,
@@ -218,6 +224,73 @@ async def _budget_plans(session: AsyncSession, user_id: int) -> dict[int, Decima
     return {account_id: limit for account_id, limit in (await session.execute(stmt)).all()}
 
 
+async def _fixed_budget_paid(session: AsyncSession, user_id: int, start: date, end: date) -> dict[int, Decimal]:
+    """account id -> expenses paid within [start, end] in the category of
+    the *fixed* budget (percent IS NULL) linked to that account, its
+    subcategories and split lines included — the same rollup the budget
+    page uses. Paid from any account: a gym fee paid straight from the main
+    account still means the month's payment is done.
+
+    Only fixed budgets: they stand for a constant bill, so "already paid"
+    means "nothing left to set aside". A percent budget is a spending
+    allowance, where spending some of it says nothing about the rest.
+    Same "lowest budget id wins" rule as _budget_plans, so the plan and the
+    payment always come from the same budget. Kept local for the same
+    reason as _month_bounds."""
+    stmt = (
+        scoped(select(Budget.account_id, Budget.category_id, Budget.percent), Budget, user_id)
+        .where(Budget.account_id.is_not(None))
+        .order_by(Budget.id.desc())
+    )
+    linked: dict[int, tuple[int, Decimal | None]] = {}
+    for account_id, category_id, percent in (await session.execute(stmt)).all():
+        linked[account_id] = (category_id, percent)
+    category_by_account = {
+        account_id: category_id for account_id, (category_id, percent) in linked.items() if percent is None
+    }
+    if not category_by_account:
+        return {}
+
+    # Every category whose spending counts -> the budget category it rolls up to.
+    root_of: dict[int, int] = {category_id: category_id for category_id in category_by_account.values()}
+    child_rows = await session.execute(
+        scoped(select(Category.id, Category.parent_id), Category, user_id).where(
+            Category.parent_id.in_(set(root_of))
+        )
+    )
+    for child_id, parent_id in child_rows.all():
+        # A subcategory with a fixed budget of its own keeps its own total.
+        root_of.setdefault(child_id, parent_id)
+
+    in_month = (
+        Transaction.type == TransactionType.EXPENSE,
+        Transaction.date >= start,
+        Transaction.date <= end,
+    )
+    # A split transaction has category_id=NULL on its own row; its spending
+    # lives on the split lines (see category_rollup.py).
+    plain = (
+        scoped(select(Transaction.category_id, func.sum(Transaction.amount)), Transaction, user_id)
+        .where(Transaction.category_id.in_(set(root_of)), *in_month)
+        .group_by(Transaction.category_id)
+    )
+    split = (
+        scoped(select(TransactionSplit.category_id, func.sum(TransactionSplit.amount)), Transaction, user_id)
+        .join(Transaction, Transaction.id == TransactionSplit.transaction_id)
+        .where(TransactionSplit.category_id.in_(set(root_of)), *in_month)
+        .group_by(TransactionSplit.category_id)
+    )
+    paid_by_root: dict[int, Decimal] = {}
+    for stmt_ in (plain, split):
+        for category_id, total in (await session.execute(stmt_)).all():
+            root = root_of[category_id]
+            paid_by_root[root] = paid_by_root.get(root, Decimal("0")) + total
+    return {
+        account_id: paid_by_root.get(category_id, Decimal("0"))
+        for account_id, category_id in category_by_account.items()
+    }
+
+
 def _floor(value: Decimal) -> Decimal:
     return value.quantize(Decimal("1"), rounding=ROUND_FLOOR)
 
@@ -230,6 +303,14 @@ async def preview_allocation(
     start, end = _month_bounds(payload.year or today.year, payload.month or today.month)
     already = await _net_transfers(session, [rule.account_id for rule in profile.rules], start, end, user_id)
     budget_plans = await _budget_plans(session, user_id) if profile.kind == AllocationKind.PLAN_FILL else {}
+    paid = await _fixed_budget_paid(session, user_id, start, end) if profile.kind == AllocationKind.PLAN_FILL else {}
+
+    def covered_of(rule: AllocationRule) -> Decimal:
+        """What already counts toward the rule's plan this month: the net
+        transfers, or — for an envelope with a fixed budget — what was paid
+        in its category, whichever is larger. Not the sum: topping the
+        envelope up and then paying the bill from it is one payment, not two."""
+        return max(already[rule.account_id], paid.get(rule.account_id, already[rule.account_id]))
 
     def plan_of(rule: AllocationRule) -> tuple[Decimal, bool]:
         """(the rule's effective monthly plan, whether it came from a budget).
@@ -246,7 +327,7 @@ async def preview_allocation(
             # Archived after the profile was saved — apply would 404 on it.
             give = Decimal("0")
         elif profile.kind == AllocationKind.PLAN_FILL:
-            need = max(Decimal("0"), plan_of(rule)[0] - already[rule.account_id])
+            need = max(Decimal("0"), plan_of(rule)[0] - covered_of(rule))
             give = min(need, left)
         else:
             give = min(_floor(payload.amount * (rule.percent or Decimal("0")) / 100), left)
@@ -282,6 +363,8 @@ async def preview_allocation(
                 planned_from_budget=profile.kind == AllocationKind.PLAN_FILL and plan_of(rule)[1],
                 percent=rule.percent if profile.kind == AllocationKind.PERCENT else None,
                 already=already[rule.account_id],
+                paid=paid.get(rule.account_id),
+                covered=covered_of(rule) if profile.kind == AllocationKind.PLAN_FILL else already[rule.account_id],
                 suggested=give,
                 account_archived=rule.account.is_archived,
             )

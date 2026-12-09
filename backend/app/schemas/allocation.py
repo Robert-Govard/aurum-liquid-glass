@@ -71,6 +71,12 @@ class AllocationPreviewLine(BaseModel):
     percent: Decimal | None
     # Net transfers into the account during the month (in minus out).
     already: Decimal
+    # PLAN_FILL, envelope with a fixed budget only: expenses already paid in
+    # that budget's category this month (from any account). None otherwise.
+    paid: Decimal | None = None
+    # What counts toward the plan: `already`, or `paid` when that is larger
+    # (fixed budgets only). Equals `already` for every other line.
+    covered: Decimal = Decimal("0")
     suggested: Decimal
     # PLAN_FILL: `planned` came from the account's budget, not the rule.
     planned_from_budget: bool = False
