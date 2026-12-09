@@ -22,14 +22,24 @@ class AllocationRuleInput(BaseModel):
     amount_from_budget: bool = False
 
 
+class AllocationRemainderShareInput(BaseModel):
+    account_id: int
+    percent: Decimal = Field(gt=0, le=100, max_digits=5, decimal_places=2)
+
+
 class AllocationProfileInput(BaseModel):
     """Create or fully replace a profile. Rule priority is the order of
     `rules` — the first rule is filled first."""
 
     name: str = Field(min_length=1, max_length=100)
     kind: AllocationKind
+    # Legacy shortcut for one remainder account at 100% — used only when
+    # remainder_shares is empty.
     remainder_account_id: int | None = None
     rules: list[AllocationRuleInput] = Field(default_factory=list)
+    # How the leftover is split; percents must add up to exactly 100.
+    # Empty (and no remainder_account_id) = the leftover stays on the source.
+    remainder_shares: list[AllocationRemainderShareInput] = Field(default_factory=list)
 
 
 class AllocationRuleRead(BaseModel):
@@ -44,13 +54,22 @@ class AllocationRuleRead(BaseModel):
     amount_from_budget: bool = False
 
 
+class AllocationRemainderShareRead(BaseModel):
+    account_id: int
+    account_name: str
+    percent: Decimal
+
+
 class AllocationProfileRead(BaseModel):
     id: int
     name: str
     kind: AllocationKind
+    # The account of a single 100% share (the old one-account remainder);
+    # None when there are no shares or several.
     remainder_account_id: int | None
     sort_order: int
     rules: list[AllocationRuleRead]
+    remainder_shares: list[AllocationRemainderShareRead] = Field(default_factory=list)
 
 
 class AllocationPreviewRequest(BaseModel):
@@ -71,13 +90,19 @@ class AllocationPreviewLine(BaseModel):
     percent: Decimal | None
     # Net transfers into the account during the month (in minus out).
     already: Decimal
-    # PLAN_FILL, envelope with a fixed budget only: expenses already paid in
-    # that budget's category this month (from any account). None otherwise.
-    paid: Decimal | None = None
-    # What counts toward the plan: `already`, or `paid` when that is larger
-    # (fixed budgets only). Equals `already` for every other line.
+    # PLAN_FILL, account with a linked budget only (else None) — the same
+    # numbers as that budget's bar on the budget page: spent in the budget's
+    # category this month (any account) and the account's balance at the end
+    # of the month.
+    spent: Decimal | None = None
+    balance: Decimal | None = None
+    # What counts toward the plan: spent + balance for a budget-linked
+    # account, the net transfers (`already`) for any other line.
     covered: Decimal = Decimal("0")
+    # Total suggested for this line, `surplus` included.
     suggested: Decimal
+    # The part of `suggested` that is this account's share of the leftover.
+    surplus: Decimal = Decimal("0")
     # PLAN_FILL: `planned` came from the account's budget, not the rule.
     planned_from_budget: bool = False
     # The account was archived after the profile was saved: it gets nothing
@@ -86,15 +111,27 @@ class AllocationPreviewLine(BaseModel):
     account_archived: bool
 
 
+class AllocationRemainderLine(BaseModel):
+    """One share of the leftover. `in_rules`: the account is also one of the
+    profile's rules — its amount is then already inside that line's
+    `suggested` (as `surplus`) and the page shows no separate row for it."""
+
+    account_id: int
+    account_name: str
+    percent: Decimal
+    amount: Decimal
+    in_rules: bool
+
+
 class AllocationPreviewResponse(BaseModel):
     profile_id: int
     kind: AllocationKind
     amount: Decimal
     lines: list[AllocationPreviewLine]
-    remainder_account_id: int | None
-    remainder_account_name: str | None
-    # Goes to remainder_account_id. Zero when the remainder account is also
-    # one of the rules — the leftover is folded into that line instead.
+    # The leftover after every rule, as split by the profile's shares.
+    remainder_lines: list[AllocationRemainderLine] = Field(default_factory=list)
+    # Sum of the remainder lines that are not rules (they get rows of their
+    # own) — what used to go to the single remainder account.
     remainder: Decimal
     # Left on the source account: no remainder account configured.
     unallocated: Decimal

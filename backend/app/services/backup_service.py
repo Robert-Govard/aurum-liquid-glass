@@ -23,7 +23,7 @@ from sqlalchemy.orm import selectinload, undefer
 from app.core.config import APP_VERSION
 from app.models.account import Account
 from app.models.asset import Asset, AssetValuation
-from app.models.allocation import AllocationProfile, AllocationRule
+from app.models.allocation import AllocationProfile, AllocationRemainderShare, AllocationRule
 from app.models.turnover import TurnoverPhoto, TurnoverProduct, TurnoverPurchase, TurnoverSale, TurnoverSettings
 from app.models.budget import Budget
 from app.models.category import Category
@@ -39,6 +39,7 @@ from app.schemas.backup import (
     AssetValuationBackup,
     BackupPayload,
     AllocationProfileBackup,
+    AllocationRemainderShareBackup,
     AllocationRuleBackup,
     BudgetBackup,
     CategoryBackup,
@@ -120,6 +121,13 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
             .where(AllocationProfile.user_id == user_id)
         )
     ).scalars().all()
+    allocation_remainder_shares = (
+        await session.execute(
+            select(AllocationRemainderShare)
+            .join(AllocationProfile, AllocationProfile.id == AllocationRemainderShare.profile_id)
+            .where(AllocationProfile.user_id == user_id)
+        )
+    ).scalars().all()
     app_settings = await get_or_create_app_settings(session, user_id)
     turnover_settings = (
         await session.execute(scoped(select(TurnoverSettings), TurnoverSettings, user_id))
@@ -160,6 +168,9 @@ async def build_backup(session: AsyncSession, user_id: int) -> BackupPayload:
         recurring_transactions=[RecurringTransactionBackup.model_validate(row) for row in recurring_transactions],
         allocation_profiles=[AllocationProfileBackup.model_validate(row) for row in allocation_profiles],
         allocation_rules=[AllocationRuleBackup.model_validate(row) for row in allocation_rules],
+        allocation_remainder_shares=[
+            AllocationRemainderShareBackup.model_validate(row) for row in allocation_remainder_shares
+        ],
         app_settings=AppSettingsBackup.model_validate(app_settings),
         turnover_settings=TurnoverSettingsBackup.model_validate(turnover_settings) if turnover_settings else None,
         turnover_products=[TurnoverProductBackup.model_validate(row) for row in turnover_products],
@@ -263,6 +274,15 @@ def _validate_references(payload: BackupPayload) -> None:
             raise HTTPException(400, f"Allocation rule {r.id} references unknown account_id {r.account_id}")
         if r.goal_id is not None and r.goal_id not in goal_ids:
             raise HTTPException(400, f"Allocation rule {r.id} references unknown goal_id {r.goal_id}")
+    for share in payload.allocation_remainder_shares:
+        if share.profile_id not in profile_ids:
+            raise HTTPException(
+                400, f"Allocation remainder share {share.id} references unknown profile_id {share.profile_id}"
+            )
+        if share.account_id not in account_ids:
+            raise HTTPException(
+                400, f"Allocation remainder share {share.id} references unknown account_id {share.account_id}"
+            )
 
     _validate_turnover_references(payload, account_ids, category_ids, profile_ids)
 
@@ -452,8 +472,22 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         session.add_all(
             RecurringTransaction(**row.model_dump(), user_id=user_id) for row in payload.recurring_transactions
         )
-        session.add_all(AllocationProfile(**row.model_dump(), user_id=user_id) for row in payload.allocation_profiles)
+        session.add_all(
+            AllocationProfile(**row.model_dump(exclude={"remainder_account_id"}), user_id=user_id)
+            for row in payload.allocation_profiles
+        )
         session.add_all(AllocationRule(**row.model_dump()) for row in payload.allocation_rules)
+        session.add_all(
+            AllocationRemainderShare(**row.model_dump()) for row in payload.allocation_remainder_shares
+        )
+        # An older backup names one remainder account per profile instead of
+        # shares — it becomes one share of 100% (ids left to the sequence).
+        profiles_with_shares = {row.profile_id for row in payload.allocation_remainder_shares}
+        session.add_all(
+            AllocationRemainderShare(profile_id=row.id, account_id=row.remainder_account_id, percent=100, sort_order=0)
+            for row in payload.allocation_profiles
+            if row.remainder_account_id is not None and row.id not in profiles_with_shares
+        )
         await session.flush()
 
         # «Оборот» after transactions, accounts, categories and allocation
@@ -499,6 +533,7 @@ async def restore_backup(session: AsyncSession, payload: BackupPayload, user_id:
         await _reset_sequence(session, "recurring_transactions")
         await _reset_sequence(session, "allocation_profiles")
         await _reset_sequence(session, "allocation_rules")
+        await _reset_sequence(session, "allocation_remainder_shares")
         await _reset_sequence(session, "turnover_settings")
         await _reset_sequence(session, "turnover_products")
         await _reset_sequence(session, "turnover_purchases")

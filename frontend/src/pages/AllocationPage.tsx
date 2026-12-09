@@ -81,13 +81,16 @@ export function AllocationPage() {
   const lines: AllocationLineView[] = useMemo(() => {
     if (!preview || !hasAmount) return [];
     const rows: AllocationLineView[] = preview.lines.map((line) => ({ ...line, isRemainder: false }));
-    if (preview.remainder_account_id !== null && Number(preview.remainder) > 0) {
+    // Shares of the leftover on accounts that aren't rules get rows of their
+    // own; a share on a rule's account is already inside that line.
+    for (const share of preview.remainder_lines) {
+      if (share.in_rules || Number(share.amount) <= 0) continue;
       rows.push({
-        account_id: preview.remainder_account_id,
-        account_name: preview.remainder_account_name ?? "",
+        account_id: share.account_id,
+        account_name: share.account_name,
         goal_id: null,
         planned: null,
-        percent: null,
+        percent: share.percent,
         already: null,
         isRemainder: true,
         account_archived: false,
@@ -101,13 +104,16 @@ export function AllocationPage() {
     if (!preview) return;
     const next: Record<number, string> = {};
     for (const line of preview.lines) next[line.account_id] = String(Number(line.suggested));
-    if (preview.remainder_account_id !== null && Number(preview.remainder) > 0) {
-      next[preview.remainder_account_id] = String(Number(preview.remainder));
+    for (const share of preview.remainder_lines) {
+      if (!share.in_rules && Number(share.amount) > 0) next[share.account_id] = String(Number(share.amount));
     }
     setValues(next);
   }, [preview]);
 
   const total = Number(debouncedAmount) || 0;
+  // The leftover after every plan, as the profile's shares split it.
+  const surplusLines = preview?.remainder_lines.filter((share) => Number(share.amount) > 0) ?? [];
+  const surplusTotal = surplusLines.reduce((sum, share) => sum + Number(share.amount), 0);
   const allocated = lines.reduce((sum, line) => sum + (Number(values[line.account_id]) || 0), 0);
   const left = Math.round((total - allocated) * 100) / 100;
   const sourceInLines = lines.some(
@@ -270,6 +276,25 @@ export function AllocationPage() {
                         {formatCurrency(left)}
                       </span>
                     </div>
+                    {surplusTotal > 0 && (
+                      <div>
+                        <div className="flex justify-between">
+                          <span className="text-text-secondary">{t("allocation.surplusTotal")}</span>
+                          <span className="tabular-nums text-text-primary">{formatCurrency(surplusTotal)}</span>
+                        </div>
+                        <p className="text-xs text-text-muted">
+                          {surplusLines
+                            .map((share) =>
+                              t("allocation.surplusPart", {
+                                name: share.account_name,
+                                percent: Number(share.percent),
+                                amount: formatCurrency(share.amount),
+                              })
+                            )
+                            .join(" · ")}
+                        </p>
+                      </div>
+                    )}
                     {left < 0 && <p className="text-xs text-danger">{t("allocation.overAllocated")}</p>}
                     {sourceInLines && <p className="text-xs text-danger">{t("allocation.sourceInLines")}</p>}
                     {lines.some((line) => line.account_archived) && (

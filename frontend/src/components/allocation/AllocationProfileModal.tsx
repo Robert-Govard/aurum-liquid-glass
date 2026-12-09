@@ -31,20 +31,30 @@ interface RuleRow {
   fromBudget: boolean;
 }
 
+/** One account's share of the leftover, in percent. */
+interface ShareRow {
+  account_id: string;
+  percent: string;
+}
+
 interface FormState {
   name: string;
   kind: AllocationKind;
-  remainder_account_id: string;
+  /** Empty = the leftover stays on the source account. */
+  shares: ShareRow[];
   rules: RuleRow[];
 }
 
-const EMPTY_FORM: FormState = { name: "", kind: "plan_fill", remainder_account_id: "", rules: [] };
+const EMPTY_FORM: FormState = { name: "", kind: "plan_fill", shares: [], rules: [] };
 
 function toForm(profile: AllocationProfile): FormState {
   return {
     name: profile.name,
     kind: profile.kind,
-    remainder_account_id: profile.remainder_account_id ? String(profile.remainder_account_id) : "",
+    shares: profile.remainder_shares.map((share) => ({
+      account_id: String(share.account_id),
+      percent: String(Number(share.percent)),
+    })),
     rules: profile.rules.map((rule) => ({
       account_id: String(rule.account_id),
       value:
@@ -95,6 +105,24 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
   }
   const usedAccountIds = new Set(form.rules.map((rule) => rule.account_id));
   const percentTotal = form.rules.reduce((sum, rule) => sum + (Number(rule.value) || 0), 0);
+  const usedShareIds = new Set(form.shares.map((share) => share.account_id));
+  const sharesTotal = Math.round(form.shares.reduce((sum, share) => sum + (Number(share.percent) || 0), 0) * 100) / 100;
+  const sharesValid = form.shares.length === 0 || sharesTotal === 100;
+
+  function updateShare(index: number, patch: Partial<ShareRow>) {
+    setForm((prev) => ({
+      ...prev,
+      shares: prev.shares.map((share, i) => (i === index ? { ...share, ...patch } : share)),
+    }));
+  }
+
+  function addShare() {
+    const free = activeAccounts.find((account) => !usedShareIds.has(String(account.id)));
+    if (!free) return;
+    // The new share starts with whatever is still missing to 100%.
+    const rest = Math.max(0, Math.round((100 - sharesTotal) * 100) / 100);
+    setForm((prev) => ({ ...prev, shares: [...prev.shares, { account_id: String(free.id), percent: String(rest) }] }));
+  }
 
   function updateRule(index: number, patch: Partial<RuleRow>) {
     setForm((prev) => ({ ...prev, rules: prev.rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)) }));
@@ -126,7 +154,11 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
         input: {
           name: form.name.trim(),
           kind: form.kind,
-          remainder_account_id: form.remainder_account_id ? Number(form.remainder_account_id) : null,
+          remainder_account_id: null,
+          remainder_shares: form.shares.map((share) => ({
+            account_id: Number(share.account_id),
+            percent: share.percent,
+          })),
           rules: form.rules.map((rule) => {
             const fromBudget = isPlan && rule.fromBudget;
             return {
@@ -310,20 +342,69 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
           )}
         </div>
 
-        <div>
-          <Label htmlFor="allocation-remainder">{t("allocation.form.remainderLabel")}</Label>
-          <Select
-            id="allocation-remainder"
-            value={form.remainder_account_id}
-            onChange={(event) => setForm((prev) => ({ ...prev, remainder_account_id: event.target.value }))}
+        <div className="space-y-2">
+          <Label>{t("allocation.form.remainderLabel")}</Label>
+          <p className="text-xs text-text-muted">{t("allocation.form.remainderHint")}</p>
+          {form.shares.length === 0 && <p className="text-sm text-text-muted">{t("allocation.form.noRemainder")}</p>}
+          {form.shares.map((share, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Select
+                  aria-label={t("allocation.form.accountLabel")}
+                  value={share.account_id}
+                  onChange={(event) => updateShare(index, { account_id: event.target.value })}
+                >
+                  {optionsWith(share.account_id)
+                    .filter((account) => account.id === Number(share.account_id) || !usedShareIds.has(String(account.id)))
+                    .map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {accountLabel(account)}
+                      </option>
+                    ))}
+                </Select>
+              </div>
+              <div className="relative w-24 shrink-0">
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  required
+                  min="0.01"
+                  max="100"
+                  step="0.01"
+                  aria-label={t("allocation.form.percentLabel")}
+                  className="pr-7 text-right tabular-nums"
+                  value={share.percent}
+                  onChange={(event) => updateShare(index, { percent: event.target.value })}
+                />
+                <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-text-muted">
+                  %
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label={t("common.delete")}
+                onClick={() => setForm((prev) => ({ ...prev, shares: prev.shares.filter((_, i) => i !== index) }))}
+                className="shrink-0 rounded-md p-1.5 text-text-muted hover:bg-surface-2 hover:text-danger"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full"
+            disabled={activeAccounts.length === usedShareIds.size}
+            onClick={addShare}
           >
-            <option value="">{t("allocation.form.noRemainder")}</option>
-            {optionsWith(form.remainder_account_id).map((account) => (
-              <option key={account.id} value={account.id}>
-                {accountLabel(account)}
-              </option>
-            ))}
-          </Select>
+            <Plus size={16} />
+            {t("allocation.form.addShare")}
+          </Button>
+          {form.shares.length > 0 && (
+            <p className={sharesValid ? "text-xs text-text-muted" : "text-xs text-danger"}>
+              {t("allocation.form.percentTotal", { total: sharesTotal })}
+            </p>
+          )}
         </div>
 
         {error && <p className="text-sm text-danger">{error}</p>}
@@ -341,7 +422,7 @@ export function AllocationProfileModal({ open, onClose, profile, onSaved }: Allo
             <Button type="button" variant="ghost" onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" disabled={save.isPending || form.rules.length === 0}>
+            <Button type="submit" disabled={save.isPending || form.rules.length === 0 || !sharesValid}>
               {save.isPending ? t("common.saving") : t("common.save")}
             </Button>
           </div>

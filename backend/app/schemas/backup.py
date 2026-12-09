@@ -220,7 +220,20 @@ class AllocationProfileBackup(BaseModel):
     id: int
     name: str
     kind: AllocationKind
-    remainder_account_id: int | None
+    # Only in backups exported before remainder shares existed (the model no
+    # longer has the column, so new exports leave it None): restored as one
+    # share of 100% when the backup carries no shares for the profile.
+    remainder_account_id: int | None = None
+    sort_order: int
+
+
+class AllocationRemainderShareBackup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    profile_id: int
+    account_id: int
+    percent: Decimal
     sort_order: int
 
 
@@ -378,6 +391,8 @@ class BackupPayload(BaseModel):
     # imports cleanly under the same format version.
     allocation_profiles: list[AllocationProfileBackup] = Field(default_factory=list)
     allocation_rules: list[AllocationRuleBackup] = Field(default_factory=list)
+    # Defaulted so backups exported before remainder shares existed restore.
+    allocation_remainder_shares: list[AllocationRemainderShareBackup] = Field(default_factory=list)
     # Defaulted so a backup exported before the currency setting existed
     # still imports cleanly under the same format version.
     app_settings: AppSettingsBackup = Field(default_factory=lambda: AppSettingsBackup(currency="USD"))

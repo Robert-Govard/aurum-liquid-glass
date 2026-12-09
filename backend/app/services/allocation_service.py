@@ -4,17 +4,18 @@ real TRANSFER transactions.
 
 Two kinds of profile (see models/enums.AllocationKind):
 - PLAN_FILL — every rule carries a monthly plan; the amount tops envelopes
-  up to their plan in priority order, counting what already reached each
-  envelope this month as *net transfers* (in minus out), so moving money
-  between envelopes is reflected and spending from an envelope is not.
-  Exception: an envelope with a *fixed* budget (a constant monthly payment,
-  e.g. a gym membership) also counts as covered by what was already paid
-  in that budget's category this month — the larger of the two wins (see
-  _fixed_budget_paid), so a bill paid before the allocation is not asked
-  for again.
+  up to their plan in priority order. What already covers a plan:
+  - an account with a linked budget: exactly what that budget's bar shows on
+    the budget page — spent in its category this month plus the account's
+    balance (see _budget_coverage), so a gym fee already paid, or money that
+    is already sitting on the envelope, is not asked for again;
+  - any other account: the month's *net transfers* (in minus out), so
+    moving money between envelopes is reflected and spending is not.
 - PERCENT — every rule carries a share of the amount, floored to whole
-  units; rounding leftovers and unassigned percent go to the remainder
-  account (or are reported as unallocated).
+  units.
+Whatever is left after the rules (the surplus, rounding leftovers,
+unassigned percent) is split by the profile's remainder shares — e.g. 60%
+investments / 40% day-to-day money — or reported as unallocated.
 """
 import calendar
 from datetime import date
@@ -26,12 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.account import Account
-from app.models.allocation import AllocationProfile, AllocationRule
+from app.models.allocation import AllocationProfile, AllocationRemainderShare, AllocationRule
 from app.models.budget import Budget
-from app.models.category import Category
 from app.models.enums import AllocationKind, TransactionType
 from app.models.goal import Goal, GoalContribution
-from app.models.transaction import Transaction, TransactionSplit
+from app.models.transaction import Transaction
 from app.schemas.allocation import (
     AllocationApplyRequest,
     AllocationApplyResult,
@@ -40,14 +40,29 @@ from app.schemas.allocation import (
     AllocationPreviewResponse,
     AllocationProfileInput,
     AllocationProfileRead,
+    AllocationRemainderLine,
+    AllocationRemainderShareInput,
+    AllocationRemainderShareRead,
     AllocationRuleRead,
 )
+from app.services.budget_service import get_budget_status
 from app.services.scoped import get_owned_or_404, scoped
 
 _EAGER = (
     selectinload(AllocationProfile.rules).selectinload(AllocationRule.account),
     selectinload(AllocationProfile.rules).selectinload(AllocationRule.goal),
+    selectinload(AllocationProfile.remainder_shares).selectinload(AllocationRemainderShare.account),
 )
+
+_HUNDRED = Decimal("100")
+
+
+def single_remainder_account_id(profile: AllocationProfile) -> int | None:
+    """The old one-account remainder, if that is what the shares amount to."""
+    shares = profile.remainder_shares
+    if len(shares) == 1 and shares[0].percent == _HUNDRED:
+        return shares[0].account_id
+    return None
 
 
 def to_read(profile: AllocationProfile) -> AllocationProfileRead:
@@ -55,7 +70,7 @@ def to_read(profile: AllocationProfile) -> AllocationProfileRead:
         id=profile.id,
         name=profile.name,
         kind=profile.kind,
-        remainder_account_id=profile.remainder_account_id,
+        remainder_account_id=single_remainder_account_id(profile),
         sort_order=profile.sort_order,
         rules=[
             AllocationRuleRead(
@@ -70,6 +85,12 @@ def to_read(profile: AllocationProfile) -> AllocationProfileRead:
                 amount_from_budget=rule.amount_from_budget,
             )
             for rule in profile.rules
+        ],
+        remainder_shares=[
+            AllocationRemainderShareRead(
+                account_id=share.account_id, account_name=share.account.name, percent=share.percent
+            )
+            for share in profile.remainder_shares
         ],
     )
 
@@ -107,8 +128,32 @@ async def _validate(session: AsyncSession, payload: AllocationProfileInput, user
             percent_total += rule.percent
     if percent_total > 100:
         raise HTTPException(status_code=400, detail="Percentages add up to more than 100")
+    shares = _shares_of(payload)
+    seen_shares: set[int] = set()
+    for share in shares:
+        if share.account_id in seen_shares:
+            raise HTTPException(status_code=400, detail="An account can get only one share of the remainder")
+        seen_shares.add(share.account_id)
+        await get_active_account_or_404(session, share.account_id, user_id)
+    if shares and sum((share.percent for share in shares), Decimal("0")) != _HUNDRED:
+        raise HTTPException(status_code=400, detail="Remainder shares must add up to 100%")
+
+
+def _shares_of(payload: AllocationProfileInput) -> list[AllocationRemainderShareInput]:
+    """The remainder split as given — or the legacy single remainder account
+    as one share of 100%."""
+    if payload.remainder_shares:
+        return payload.remainder_shares
     if payload.remainder_account_id is not None:
-        await get_active_account_or_404(session, payload.remainder_account_id, user_id)
+        return [AllocationRemainderShareInput(account_id=payload.remainder_account_id, percent=_HUNDRED)]
+    return []
+
+
+def _build_shares(payload: AllocationProfileInput) -> list[AllocationRemainderShare]:
+    return [
+        AllocationRemainderShare(account_id=share.account_id, percent=share.percent, sort_order=index)
+        for index, share in enumerate(_shares_of(payload))
+    ]
 
 
 def _build_rules(payload: AllocationProfileInput) -> list[AllocationRule]:
@@ -147,10 +192,10 @@ async def create_profile(session: AsyncSession, payload: AllocationProfileInput,
     profile = AllocationProfile(
         name=payload.name,
         kind=payload.kind,
-        remainder_account_id=payload.remainder_account_id,
         sort_order=len(existing),
         user_id=user_id,
         rules=_build_rules(payload),
+        remainder_shares=_build_shares(payload),
     )
     session.add(profile)
     await session.commit()
@@ -164,8 +209,8 @@ async def replace_profile(
     await _validate(session, payload, user_id)
     profile.name = payload.name
     profile.kind = payload.kind
-    profile.remainder_account_id = payload.remainder_account_id
     profile.rules = _build_rules(payload)
+    profile.remainder_shares = _build_shares(payload)
     await session.commit()
     session.expire_all()
     return await get_profile(session, profile_id, user_id)
@@ -224,71 +269,36 @@ async def _budget_plans(session: AsyncSession, user_id: int) -> dict[int, Decima
     return {account_id: limit for account_id, limit in (await session.execute(stmt)).all()}
 
 
-async def _fixed_budget_paid(session: AsyncSession, user_id: int, start: date, end: date) -> dict[int, Decimal]:
-    """account id -> expenses paid within [start, end] in the category of
-    the *fixed* budget (percent IS NULL) linked to that account, its
-    subcategories and split lines included — the same rollup the budget
-    page uses. Paid from any account: a gym fee paid straight from the main
-    account still means the month's payment is done.
+async def _budget_coverage(
+    session: AsyncSession, year: int, month: int, user_id: int
+) -> dict[int, tuple[Decimal, Decimal]]:
+    """account id -> (spent, balance) of the budget linked to that account,
+    for the month — taken from budget_service.get_budget_status, i.e. the
+    very numbers that budget's bar is drawn from on the budget page (spent in
+    its category with subcategories and split lines, from any account, plus
+    the envelope account's balance at the end of the month). Read from there
+    on purpose, unlike _month_bounds: the allocation page has to agree with
+    the budget page. Same "lowest budget id wins" rule as _budget_plans, so
+    the plan and its coverage always come from one budget."""
+    status = await get_budget_status(session, year, month, user_id)
+    coverage: dict[int, tuple[Decimal, Decimal]] = {}
+    for item in sorted(status.items, key=lambda entry: entry.budget_id, reverse=True):
+        if item.account_id is not None:
+            coverage[item.account_id] = (item.spent, item.account_balance or Decimal("0"))
+    return coverage
 
-    Only fixed budgets: they stand for a constant bill, so "already paid"
-    means "nothing left to set aside". A percent budget is a spending
-    allowance, where spending some of it says nothing about the rest.
-    Same "lowest budget id wins" rule as _budget_plans, so the plan and the
-    payment always come from the same budget. Kept local for the same
-    reason as _month_bounds."""
-    stmt = (
-        scoped(select(Budget.account_id, Budget.category_id, Budget.percent), Budget, user_id)
-        .where(Budget.account_id.is_not(None))
-        .order_by(Budget.id.desc())
-    )
-    linked: dict[int, tuple[int, Decimal | None]] = {}
-    for account_id, category_id, percent in (await session.execute(stmt)).all():
-        linked[account_id] = (category_id, percent)
-    category_by_account = {
-        account_id: category_id for account_id, (category_id, percent) in linked.items() if percent is None
-    }
-    if not category_by_account:
-        return {}
 
-    # Every category whose spending counts -> the budget category it rolls up to.
-    root_of: dict[int, int] = {category_id: category_id for category_id in category_by_account.values()}
-    child_rows = await session.execute(
-        scoped(select(Category.id, Category.parent_id), Category, user_id).where(
-            Category.parent_id.in_(set(root_of))
-        )
-    )
-    for child_id, parent_id in child_rows.all():
-        # A subcategory with a fixed budget of its own keeps its own total.
-        root_of.setdefault(child_id, parent_id)
-
-    in_month = (
-        Transaction.type == TransactionType.EXPENSE,
-        Transaction.date >= start,
-        Transaction.date <= end,
-    )
-    # A split transaction has category_id=NULL on its own row; its spending
-    # lives on the split lines (see category_rollup.py).
-    plain = (
-        scoped(select(Transaction.category_id, func.sum(Transaction.amount)), Transaction, user_id)
-        .where(Transaction.category_id.in_(set(root_of)), *in_month)
-        .group_by(Transaction.category_id)
-    )
-    split = (
-        scoped(select(TransactionSplit.category_id, func.sum(TransactionSplit.amount)), Transaction, user_id)
-        .join(Transaction, Transaction.id == TransactionSplit.transaction_id)
-        .where(TransactionSplit.category_id.in_(set(root_of)), *in_month)
-        .group_by(TransactionSplit.category_id)
-    )
-    paid_by_root: dict[int, Decimal] = {}
-    for stmt_ in (plain, split):
-        for category_id, total in (await session.execute(stmt_)).all():
-            root = root_of[category_id]
-            paid_by_root[root] = paid_by_root.get(root, Decimal("0")) + total
-    return {
-        account_id: paid_by_root.get(category_id, Decimal("0"))
-        for account_id, category_id in category_by_account.items()
-    }
+def _split_remainder(
+    left: Decimal, shares: list[AllocationRemainderShare]
+) -> list[tuple[AllocationRemainderShare, Decimal]]:
+    """Each share's part of `left`, floored to whole units; the last share
+    also takes the rounding leftovers when the shares add up to 100% (a
+    share lost with its account leaves its part unallocated instead)."""
+    parts = [(share, _floor(left * share.percent / _HUNDRED)) for share in shares]
+    if parts and sum((share.percent for share in shares), Decimal("0")) == _HUNDRED:
+        last_share, last_part = parts[-1]
+        parts[-1] = (last_share, last_part + left - sum((part for _, part in parts), Decimal("0")))
+    return parts
 
 
 def _floor(value: Decimal) -> Decimal:
@@ -302,15 +312,18 @@ async def preview_allocation(
     today = date.today()
     start, end = _month_bounds(payload.year or today.year, payload.month or today.month)
     already = await _net_transfers(session, [rule.account_id for rule in profile.rules], start, end, user_id)
-    budget_plans = await _budget_plans(session, user_id) if profile.kind == AllocationKind.PLAN_FILL else {}
-    paid = await _fixed_budget_paid(session, user_id, start, end) if profile.kind == AllocationKind.PLAN_FILL else {}
+    is_plan = profile.kind == AllocationKind.PLAN_FILL
+    budget_plans = await _budget_plans(session, user_id) if is_plan else {}
+    coverage = await _budget_coverage(session, start.year, start.month, user_id) if is_plan else {}
 
     def covered_of(rule: AllocationRule) -> Decimal:
-        """What already counts toward the rule's plan this month: the net
-        transfers, or — for an envelope with a fixed budget — what was paid
-        in its category, whichever is larger. Not the sum: topping the
-        envelope up and then paying the bill from it is one payment, not two."""
-        return max(already[rule.account_id], paid.get(rule.account_id, already[rule.account_id]))
+        """What already counts toward the rule's plan this month: spent +
+        balance for a budget-linked account (as on the budget page), the net
+        transfers for any other."""
+        if rule.account_id in coverage:
+            spent, balance = coverage[rule.account_id]
+            return spent + balance
+        return already[rule.account_id]
 
     def plan_of(rule: AllocationRule) -> tuple[Decimal, bool]:
         """(the rule's effective monthly plan, whether it came from a budget).
@@ -326,7 +339,7 @@ async def preview_allocation(
         if rule.account.is_archived:
             # Archived after the profile was saved — apply would 404 on it.
             give = Decimal("0")
-        elif profile.kind == AllocationKind.PLAN_FILL:
+        elif is_plan:
             need = max(Decimal("0"), plan_of(rule)[0] - covered_of(rule))
             give = min(need, left)
         else:
@@ -334,44 +347,58 @@ async def preview_allocation(
         suggested.append(give)
         left -= give
 
+    # The leftover, split by the profile's shares. A share whose account was
+    # archived after the profile was saved is skipped — its part stays on
+    # the source, like a missing share. A share on one of the rules' accounts
+    # is folded into that line (as its surplus); the rest get rows of their own.
+    rule_index = {rule.account_id: index for index, rule in enumerate(profile.rules)}
+    surplus = [Decimal("0")] * len(profile.rules)
+    live_shares = [share for share in profile.remainder_shares if not share.account.is_archived]
+    remainder_lines: list[AllocationRemainderLine] = []
     remainder = Decimal("0")
     unallocated = left
-    remainder_account: Account | None = None
-    if profile.remainder_account_id is not None:
-        remainder_account = await session.get(Account, profile.remainder_account_id)
-        if remainder_account is not None and remainder_account.is_archived:
-            # An archived remainder account is treated as "none configured".
-            remainder_account = None
-    if remainder_account is not None:
-        unallocated = Decimal("0")
-        rule_accounts = [rule.account_id for rule in profile.rules]
-        if remainder_account.id in rule_accounts:
-            suggested[rule_accounts.index(remainder_account.id)] += left
+    for share, part in _split_remainder(left, live_shares):
+        unallocated -= part
+        in_rules = share.account_id in rule_index
+        if in_rules:
+            surplus[rule_index[share.account_id]] += part
+            suggested[rule_index[share.account_id]] += part
         else:
-            remainder = left
+            remainder += part
+        remainder_lines.append(
+            AllocationRemainderLine(
+                account_id=share.account_id,
+                account_name=share.account.name,
+                percent=share.percent,
+                amount=part,
+                in_rules=in_rules,
+            )
+        )
+
+    def line_of(index: int, rule: AllocationRule) -> AllocationPreviewLine:
+        spent, balance = coverage.get(rule.account_id, (None, None))
+        return AllocationPreviewLine(
+            account_id=rule.account_id,
+            account_name=rule.account.name,
+            goal_id=rule.goal_id,
+            planned=plan_of(rule)[0] if is_plan else None,
+            planned_from_budget=is_plan and plan_of(rule)[1],
+            percent=rule.percent if profile.kind == AllocationKind.PERCENT else None,
+            already=already[rule.account_id],
+            spent=spent,
+            balance=balance,
+            covered=covered_of(rule) if is_plan else already[rule.account_id],
+            suggested=suggested[index],
+            surplus=surplus[index],
+            account_archived=rule.account.is_archived,
+        )
 
     return AllocationPreviewResponse(
         profile_id=profile.id,
         kind=profile.kind,
         amount=payload.amount,
-        lines=[
-            AllocationPreviewLine(
-                account_id=rule.account_id,
-                account_name=rule.account.name,
-                goal_id=rule.goal_id,
-                planned=plan_of(rule)[0] if profile.kind == AllocationKind.PLAN_FILL else None,
-                planned_from_budget=profile.kind == AllocationKind.PLAN_FILL and plan_of(rule)[1],
-                percent=rule.percent if profile.kind == AllocationKind.PERCENT else None,
-                already=already[rule.account_id],
-                paid=paid.get(rule.account_id),
-                covered=covered_of(rule) if profile.kind == AllocationKind.PLAN_FILL else already[rule.account_id],
-                suggested=give,
-                account_archived=rule.account.is_archived,
-            )
-            for rule, give in zip(profile.rules, suggested)
-        ],
-        remainder_account_id=remainder_account.id if remainder_account is not None else None,
-        remainder_account_name=remainder_account.name if remainder_account is not None else None,
+        lines=[line_of(index, rule) for index, rule in enumerate(profile.rules)],
+        remainder_lines=remainder_lines,
         remainder=remainder,
         unallocated=unallocated,
     )

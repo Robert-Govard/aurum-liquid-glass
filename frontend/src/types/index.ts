@@ -665,13 +665,23 @@ export interface AllocationRule {
   amount_from_budget: boolean;
 }
 
+/** One account's share of the leftover after every rule. */
+export interface AllocationRemainderShare {
+  account_id: number;
+  account_name: string;
+  percent: string;
+}
+
 export interface AllocationProfile {
   id: number;
   name: string;
   kind: AllocationKind;
+  /** The account of a single 100% share; null with no shares or several. */
   remainder_account_id: number | null;
   sort_order: number;
   rules: AllocationRule[];
+  /** How the leftover is split; percents add up to 100. Empty = stays on the source. */
+  remainder_shares: AllocationRemainderShare[];
 }
 
 export interface AllocationRuleInput {
@@ -689,6 +699,8 @@ export interface AllocationProfileInput {
   kind: AllocationKind;
   remainder_account_id: number | null;
   rules: AllocationRuleInput[];
+  /** Takes precedence over remainder_account_id; percents must add up to 100. */
+  remainder_shares?: Array<{ account_id: number; percent: string }>;
 }
 
 export interface AllocationPreviewLine {
@@ -699,11 +711,16 @@ export interface AllocationPreviewLine {
   percent: string | null;
   /** Net transfers into the account this month (in minus out). */
   already: string;
-  /** plan_fill, envelope with a fixed budget only: already paid in its category this month (any account). */
-  paid: string | null;
-  /** What counts toward the plan: `already`, or `paid` when larger. */
+  /** plan_fill, account with a budget only (else null): spent in the budget's category this month — as on the budget page. */
+  spent: string | null;
+  /** plan_fill, account with a budget only (else null): the account's balance at the end of the month. */
+  balance: string | null;
+  /** What counts toward the plan: spent + balance with a budget, `already` without. */
   covered: string;
+  /** Total for this line, `surplus` included. */
   suggested: string;
+  /** This account's share of the leftover, already inside `suggested`. */
+  surplus: string;
   /** Archived after the profile was saved — gets nothing until the rule is changed. */
   account_archived: boolean;
   /** plan_fill: `planned` is the account's budget, not the rule's own amount. */
@@ -715,8 +732,15 @@ export interface AllocationPreview {
   kind: AllocationKind;
   amount: string;
   lines: AllocationPreviewLine[];
-  remainder_account_id: number | null;
-  remainder_account_name: string | null;
+  /** The leftover split by the profile's shares; `in_rules` lines are inside a rule line already. */
+  remainder_lines: Array<{
+    account_id: number;
+    account_name: string;
+    percent: string;
+    amount: string;
+    in_rules: boolean;
+  }>;
+  /** Sum of the remainder lines that get rows of their own. */
   remainder: string;
   unallocated: string;
 }

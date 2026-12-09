@@ -274,6 +274,50 @@ async def test_backup_roundtrip_keeps_allocation_profiles(client: AsyncClient, a
     assert again.status_code == 201, again.text
 
 
+async def test_backup_roundtrip_keeps_remainder_shares(client: AsyncClient, account_id):
+    second = (
+        await client.post("/accounts", json={"name": "Invest", "type": "savings", "currency": "RUB"})
+    ).json()["id"]
+    created = await client.post(
+        "/allocation/profiles",
+        json={
+            "name": "Split",
+            "kind": "plan_fill",
+            "rules": [{"account_id": account_id, "amount": "100"}],
+            "remainder_shares": [{"account_id": second, "percent": "60"}, {"account_id": account_id, "percent": "40"}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    payload = (await client.get("/backup/export")).json()
+    await client.delete(f"/allocation/profiles/{created.json()['id']}")
+
+    assert (await client.post("/backup/import", json=payload)).status_code == 200
+
+    [profile] = (await client.get("/allocation/profiles")).json()
+    assert [(s["account_id"], float(s["percent"])) for s in profile["remainder_shares"]] == [
+        (second, 60.0),
+        (account_id, 40.0),
+    ]
+
+
+async def test_old_backup_remainder_account_becomes_one_share(client: AsyncClient, account_id):
+    created = await client.post(
+        "/allocation/profiles",
+        json={"name": "Old", "kind": "plan_fill", "rules": [{"account_id": account_id, "amount": "100"}]},
+    )
+    assert created.status_code == 201, created.text
+    payload = (await client.get("/backup/export")).json()
+    # As exported before remainder shares existed.
+    payload.pop("allocation_remainder_shares", None)
+    payload["allocation_profiles"][0]["remainder_account_id"] = account_id
+
+    assert (await client.post("/backup/import", json=payload)).status_code == 200
+
+    [profile] = (await client.get("/allocation/profiles")).json()
+    assert profile["remainder_account_id"] == account_id
+    assert [float(s["percent"]) for s in profile["remainder_shares"]] == [100.0]
+
+
 async def test_backup_without_allocation_sections_still_imports(client: AsyncClient, account_id):
     payload = (await client.get("/backup/export")).json()
     payload.pop("allocation_profiles", None)

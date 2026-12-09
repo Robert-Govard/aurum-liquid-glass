@@ -271,8 +271,11 @@ async def test_remainder_account_outside_rules_gets_remainder(client: AsyncClien
 
     result = await _preview(client, profile["id"], "130")
 
-    assert result["remainder_account_id"] == spare
-    assert result["remainder_account_name"] == "Spare"
+    [share] = result["remainder_lines"]
+    assert share["account_id"] == spare
+    assert share["account_name"] == "Spare"
+    assert share["in_rules"] is False
+    assert money(share["amount"]) == money(30)
     assert money(result["remainder"]) == money(30)
     assert money(result["unallocated"]) == money(0)
 
@@ -527,7 +530,7 @@ async def test_preview_ignores_archived_remainder_account(client: AsyncClient):
 
     result = await _preview(client, profile["id"], "130")
 
-    assert result["remainder_account_id"] is None
+    assert result["remainder_lines"] == []
     assert money(result["remainder"]) == money(0)
     assert money(result["unallocated"]) == money(30)
 
@@ -647,7 +650,7 @@ async def test_budget_rule_ignores_another_users_budget(client: AsyncClient, cat
     assert money((await _preview_line(client, profile_id))["planned"]) == money("300")
 
 
-# --- Fixed budgets: a bill already paid this month is not asked for again ----
+# --- Budget-linked envelopes: covered = spent this month + account balance ---
 
 
 async def _expense(client: AsyncClient, account_id: int, category_id: int, amount: str, date: str = "2026-03-05") -> None:
@@ -665,8 +668,16 @@ async def _expense(client: AsyncClient, account_id: int, category_id: int, amoun
     assert resp.status_code == 201, resp.text
 
 
-async def _fixed_envelope_profile(client: AsyncClient, categories, limit: str = "1900.00") -> tuple[int, int, int]:
-    """(main account, envelope, profile) — the envelope has a fixed Health &
+async def _income(client: AsyncClient, account_id: int, amount: str, date: str = "2026-03-01") -> None:
+    resp = await client.post(
+        "/transactions",
+        json={"account_id": account_id, "type": "income", "amount": amount, "description": "in", "date": date},
+    )
+    assert resp.status_code == 201, resp.text
+
+
+async def _budget_envelope_profile(client: AsyncClient, categories, limit: str = "1900.00") -> tuple[int, int, int]:
+    """(main account, envelope, profile) — the envelope has a Health &
     Fitness budget and is the profile's only rule."""
     main = await _account(client, "Main")
     envelope = await _account(client, "Health")
@@ -675,44 +686,57 @@ async def _fixed_envelope_profile(client: AsyncClient, categories, limit: str = 
     return main, envelope, profile_id
 
 
-async def test_fixed_budget_paid_from_other_account_counts_as_covered(client: AsyncClient, categories):
-    main, _, profile_id = await _fixed_envelope_profile(client, categories)
+async def test_budget_paid_from_other_account_counts_as_covered(client: AsyncClient, categories):
+    main, _, profile_id = await _budget_envelope_profile(client, categories)
     await _expense(client, main, categories["Health & Fitness"]["id"], "1900")
 
     line = (await _preview(client, profile_id, "5000"))["lines"][0]
 
-    assert money(line["paid"]) == money(1900)
+    assert money(line["spent"]) == money(1900)
+    assert money(line["balance"]) == money(0)
     assert money(line["covered"]) == money(1900)
     assert money(line["already"]) == money(0)
     assert money(line["suggested"]) == money(0)
 
 
-async def test_fixed_budget_partly_paid_asks_for_the_rest(client: AsyncClient, categories):
-    main, _, profile_id = await _fixed_envelope_profile(client, categories)
+async def test_budget_partly_paid_asks_for_the_rest(client: AsyncClient, categories):
+    main, _, profile_id = await _budget_envelope_profile(client, categories)
     await _expense(client, main, categories["Health & Fitness"]["id"], "500")
     # Another month's payment must not count.
     await _expense(client, main, categories["Health & Fitness"]["id"], "1900", date="2026-02-27")
 
     line = (await _preview(client, profile_id, "5000"))["lines"][0]
 
-    assert money(line["paid"]) == money(500)
+    assert money(line["spent"]) == money(500)
     assert money(line["suggested"]) == money(1400)
 
 
-async def test_fixed_budget_topped_up_then_paid_from_envelope_counts_once(client: AsyncClient, categories):
-    main, envelope, profile_id = await _fixed_envelope_profile(client, categories)
+async def test_budget_topped_up_then_paid_from_envelope_counts_once(client: AsyncClient, categories):
+    main, envelope, profile_id = await _budget_envelope_profile(client, categories)
     await _transfer(client, main, envelope, "1000")
     await _expense(client, envelope, categories["Health & Fitness"]["id"], "1000")
 
     line = (await _preview(client, profile_id, "5000"))["lines"][0]
 
-    # max(transfers 1000, paid 1000), not their sum.
+    # Spent 1000 + balance 0: the transfer and the payment are one payment.
     assert money(line["covered"]) == money(1000)
     assert money(line["suggested"]) == money(900)
 
 
-async def test_fixed_budget_paid_in_subcategory_and_split_counts(client: AsyncClient, categories):
-    main, _, profile_id = await _fixed_envelope_profile(client, categories)
+async def test_money_already_on_the_envelope_counts(client: AsyncClient, categories):
+    main, envelope, profile_id = await _budget_envelope_profile(client, categories)
+    # Left over from last month: a balance, no transfer this month.
+    await _transfer(client, main, envelope, "1200", date="2026-02-20")
+
+    line = (await _preview(client, profile_id, "5000"))["lines"][0]
+
+    assert money(line["already"]) == money(0)
+    assert money(line["balance"]) == money(1200)
+    assert money(line["suggested"]) == money(700)
+
+
+async def test_budget_paid_in_subcategory_and_split_counts(client: AsyncClient, categories):
+    main, _, profile_id = await _budget_envelope_profile(client, categories)
     sub = await client.post(
         "/categories",
         json={"name": "Gym", "kind": "expense", "color": "#3b82f6", "parent_id": categories["Health & Fitness"]["id"]},
@@ -739,27 +763,43 @@ async def test_fixed_budget_paid_in_subcategory_and_split_counts(client: AsyncCl
     line = (await _preview(client, profile_id, "5000"))["lines"][0]
 
     # 700 in the subcategory + both split lines (400 + 600).
-    assert money(line["paid"]) == money(1700)
+    assert money(line["spent"]) == money(1700)
     assert money(line["suggested"]) == money(200)
 
 
-async def test_percent_budget_ignores_payments(client: AsyncClient, categories):
+async def test_percent_budget_counts_spent_and_balance_too(client: AsyncClient, categories):
     main = await _account(client, "Main")
     envelope = await _account(client, "Life")
     await client.patch("/settings", json={"monthly_income": "1000.00"})
     await _budget(client, categories["Groceries"]["id"], envelope, percent="50")
     profile_id = await _create(client, _plan_profile([{"account_id": envelope, "amount_from_budget": True}]))
     await _expense(client, main, categories["Groceries"]["id"], "300")
+    await _transfer(client, main, envelope, "100")
 
     line = (await _preview(client, profile_id, "5000"))["lines"][0]
 
-    assert line["paid"] is None
-    assert money(line["covered"]) == money(0)
-    assert money(line["suggested"]) == money(500)
+    assert money(line["planned"]) == money(500)
+    assert money(line["covered"]) == money(400)
+    assert money(line["suggested"]) == money(100)
 
 
-async def test_fixed_budget_ignores_another_users_payments(client: AsyncClient, categories):
-    _, _, profile_id = await _fixed_envelope_profile(client, categories)
+async def test_account_without_budget_keeps_net_transfers(client: AsyncClient):
+    main = await _account(client, "Main")
+    a = await _account(client, "A")
+    await _transfer(client, main, a, "500", date="2026-02-20")
+    await _transfer(client, main, a, "40")
+    profile_id = await _create(client, _plan_profile([{"account_id": a, "amount": "100"}]))
+
+    line = (await _preview(client, profile_id, "1000"))["lines"][0]
+
+    assert line["spent"] is None
+    assert line["balance"] is None
+    assert money(line["covered"]) == money(40)
+    assert money(line["suggested"]) == money(60)
+
+
+async def test_budget_ignores_another_users_payments(client: AsyncClient, categories):
+    _, _, profile_id = await _budget_envelope_profile(client, categories)
     b_headers = auth_headers((await register_user(client, "allocpaid@example.com"))["access_token"])
     b_account = await _account(client, "B main", headers=b_headers)
     b_health = next(
@@ -775,5 +815,98 @@ async def test_fixed_budget_ignores_another_users_payments(client: AsyncClient, 
 
     line = (await _preview(client, profile_id, "5000"))["lines"][0]
 
-    assert money(line["paid"]) == money(0)
+    assert money(line["spent"]) == money(0)
     assert money(line["suggested"]) == money(1900)
+
+
+# --- Remainder shares: the leftover split by percent ------------------------
+
+
+async def test_remainder_shares_split_the_surplus(client: AsyncClient):
+    a = await _account(client, "A")
+    invest = await _account(client, "Invest")
+    life = await _account(client, "Life")
+    profile_id = await _create(
+        client,
+        _plan_profile(
+            [{"account_id": a, "amount": "100"}, {"account_id": life, "amount": "50"}],
+            remainder_shares=[{"account_id": invest, "percent": "60"}, {"account_id": life, "percent": "40"}],
+        ),
+    )
+
+    result = await _preview(client, profile_id, "1151")
+
+    # Plans take 150; the surplus 1001 splits 600 (floored) / 401 (+ rounding).
+    line_a, line_life = result["lines"]
+    assert money(line_a["suggested"]) == money(100)
+    assert money(line_a["surplus"]) == money(0)
+    assert money(line_life["suggested"]) == money(50 + 401)
+    assert money(line_life["surplus"]) == money(401)
+    shares = {line["account_id"]: line for line in result["remainder_lines"]}
+    assert money(shares[invest]["amount"]) == money(600)
+    assert shares[invest]["in_rules"] is False
+    assert money(shares[life]["amount"]) == money(401)
+    assert shares[life]["in_rules"] is True
+    assert money(result["remainder"]) == money(600)
+    assert money(result["unallocated"]) == money(0)
+
+
+async def test_no_surplus_no_remainder(client: AsyncClient):
+    a = await _account(client, "A")
+    invest = await _account(client, "Invest")
+    profile_id = await _create(
+        client,
+        _plan_profile([{"account_id": a, "amount": "500"}], remainder_shares=[{"account_id": invest, "percent": "100"}]),
+    )
+
+    result = await _preview(client, profile_id, "300")
+
+    assert money(result["lines"][0]["suggested"]) == money(300)
+    assert money(result["remainder"]) == money(0)
+    assert money(result["remainder_lines"][0]["amount"]) == money(0)
+
+
+async def test_remainder_shares_must_total_100(client: AsyncClient):
+    a = await _account(client, "A")
+    b = await _account(client, "B")
+
+    short = await client.post(
+        "/allocation/profiles",
+        json=_plan_profile(
+            [{"account_id": a, "amount": "100"}],
+            remainder_shares=[{"account_id": a, "percent": "60"}, {"account_id": b, "percent": "30"}],
+        ),
+    )
+    duplicate = await client.post(
+        "/allocation/profiles",
+        json=_plan_profile(
+            [{"account_id": a, "amount": "100"}],
+            remainder_shares=[{"account_id": a, "percent": "50"}, {"account_id": a, "percent": "50"}],
+        ),
+    )
+
+    assert short.status_code == 400
+    assert duplicate.status_code == 400
+
+
+async def test_profile_reads_back_shares_and_legacy_account(client: AsyncClient):
+    a = await _account(client, "A")
+    b = await _account(client, "B")
+    split_id = await _create(
+        client,
+        _plan_profile(
+            [{"account_id": a, "amount": "100"}],
+            remainder_shares=[{"account_id": b, "percent": "60"}, {"account_id": a, "percent": "40"}],
+        ),
+    )
+    single_id = await _create(client, _plan_profile([{"account_id": a, "amount": "100"}], remainder_account_id=b))
+
+    profiles = {p["id"]: p for p in (await client.get("/allocation/profiles")).json()}
+
+    assert [(s["account_id"], money(s["percent"])) for s in profiles[split_id]["remainder_shares"]] == [
+        (b, money(60)),
+        (a, money(40)),
+    ]
+    assert profiles[split_id]["remainder_account_id"] is None
+    assert profiles[single_id]["remainder_account_id"] == b
+    assert [s["account_name"] for s in profiles[single_id]["remainder_shares"]] == ["B"]

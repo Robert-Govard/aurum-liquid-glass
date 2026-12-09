@@ -575,7 +575,7 @@ already made this month count) · `percent` (each rule gets its share of the amo
 | `POST` | `/allocation/preview` | Suggested amount per envelope — writes nothing. |
 | `POST` | `/allocation/apply` | Create one transfer per line (and goal contributions). |
 
-**Profile body:** `{"name": "Salary", "kind": "percent", "remainder_account_id": null, "rules":
+**Profile body:** `{"name": "Salary", "kind": "percent", "remainder_shares": [], "rules":
 [{"account_id": 3, "percent": 60}, {"account_id": 4, "percent": 40, "goal_id": 1}]}`. Rule order is
 priority. `plan_fill` rules take `amount` (monthly plan), `percent` rules take `percent`.
 A `plan_fill` rule with `"amount_from_budget": true` takes its plan from the budget linked to its
@@ -583,16 +583,25 @@ account (that budget's `monthly_limit`, lowest budget id if there are several); 
 optional and used only when the account has no budget. The preview line says
 `planned_from_budget: true` when that happened.
 
-**Fixed budgets count payments.** When the account's budget is fixed (no percent of income — a
-constant bill such as a gym membership), expenses already paid this month in that budget's category
-(subcategories and split lines included, from any account) also count toward the plan: the line is
-covered by the larger of the net transfers and the payments, never their sum. A bill paid before the
-allocation is therefore not asked for again. Percent budgets ignore payments.
+**What covers a plan.** For an account with a linked budget, the plan counts as covered by exactly
+what that budget's bar shows on the budget page: spent in its category this month (subcategories and
+split lines included, from any account) plus the account's balance at the end of the month. A bill
+already paid, or money already sitting on the envelope, is not asked for again. Any other account is
+covered by the month's net transfers.
+
+**Remainder shares.** `"remainder_shares": [{"account_id": 7, "percent": 60}, {"account_id": 5,
+"percent": 40}]` splits whatever is left after every rule (percents must add up to exactly 100; one
+account per share). Each part is floored to whole units, the last share takes the rounding. A share
+on one of the rules' accounts is added to that line (`surplus`); others get rows of their own.
+`remainder_account_id` is still accepted as a shortcut for one share of 100%, and the profile reads
+it back when that is all there is.
 
 **Preview:** `{"profile_id": 1, "amount": 1000}` (optional `year`/`month` for `plan_fill`) →
-`lines[]` with `planned`/`percent`, `already` (net transfers), `paid` (fixed budgets only, else
-`null`), `covered` (what counts toward the plan), `suggested`, plus `remainder` for the remainder
-account and what stays on the source.
+`lines[]` with `planned`/`percent`, `already` (net transfers), `spent`/`balance` (budget-linked
+accounts only, else `null`), `covered` (what counts toward the plan), `suggested` and `surplus`
+(its share of the leftover, inside `suggested`); `remainder_lines[]` (`account_id`, `percent`,
+`amount`, `in_rules`); `remainder` (shares outside the rules) and `unallocated` (what stays on the
+source).
 
 **Apply:** `{"source_account_id": 1, "date": "2026-09-01", "note": "Salary",
 "lines": [{"account_id": 3, "amount": 600}, {"account_id": 4, "amount": 400, "goal_id": 1}]}` →
