@@ -640,6 +640,13 @@ export interface AppSettings {
   monthly_income: string | null;
 }
 
+/** Quick entry from an iPhone shortcut (Settings → «Быстрая запись»). */
+export interface QuickEntryStatus {
+  has_token: boolean;
+  /** Fallback account for names never seen before; null = first checking. */
+  quick_account_id: number | null;
+}
+
 export interface HealthStatus {
   status: string;
   version: string;

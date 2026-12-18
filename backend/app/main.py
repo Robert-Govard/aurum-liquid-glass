@@ -19,6 +19,7 @@ from app.api.routes import (
     goals,
     insights,
     net_worth,
+    quick,
     recurring,
     reports,
     savings_plan,
@@ -109,6 +110,7 @@ app.include_router(cash_flow.router, prefix="/api")
 app.include_router(tags.router, prefix="/api")
 app.include_router(crypto.router, prefix="/api")
 app.include_router(turnover.router, prefix="/api")
+app.include_router(quick.router, prefix="/api")
 
 
 @app.get("/api/health")

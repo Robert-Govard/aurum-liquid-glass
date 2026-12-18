@@ -2,6 +2,7 @@ import { AlertThresholdsCard } from "@/components/settings/AlertThresholdsCard";
 import { BackupCard } from "@/components/settings/BackupCard";
 import { CurrencyCard } from "@/components/settings/CurrencyCard";
 import { PreferencesCard } from "@/components/settings/PreferencesCard";
+import { QuickEntryCard } from "@/components/settings/QuickEntryCard";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { useHealth } from "@/hooks/useHealth";
@@ -20,6 +21,7 @@ export function SettingsPage() {
       <PreferencesCard />
       <CurrencyCard />
       <AlertThresholdsCard />
+      <QuickEntryCard />
       <BackupCard />
       {isNative() && (
         // Native-only: the web build always talks to its own same-origin

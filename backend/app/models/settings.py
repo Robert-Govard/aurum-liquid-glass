@@ -37,3 +37,13 @@ class AppSettings(Base):
     # services/budget_service.py:recalc_percent_budgets). NULL = not set:
     # budgets are plain fixed amounts, as before.
     monthly_income: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # Quick entry (see services/quick_entry_service.py): SHA-256 of the
+    # personal key an iPhone shortcut sends to record an expense without a
+    # login session. Only the hash is kept, like refresh_tokens; NULL = no
+    # key issued (or revoked).
+    quick_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    # Account a quick-entry expense lands on when no earlier expense with
+    # the same name says otherwise. NULL = the first active checking account.
+    quick_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )

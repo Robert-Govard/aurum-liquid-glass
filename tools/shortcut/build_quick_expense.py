@@ -1,0 +1,124 @@
+"""Build the «Aurum: трата» iOS shortcut (unsigned .shortcut plist).
+
+Back Tap (Settings → Accessibility → Touch → Back Tap → Double Tap) runs it:
+it asks «Что купил?» and «Сколько?», posts them to POST /api/quick/expense
+with the personal quick-entry key (Settings → «Быстрая запись с iPhone»)
+and shows the server's answer as a notification.
+
+The server URL and the key are arguments, never part of the repository:
+    python build_quick_expense.py --server https://example.com --key aq_... -o out/Aurum-unsigned.shortcut
+Without --key the shortcut asks for the key once on import.
+Sign on a Mac (in Terminal.app):
+    shortcuts sign --mode anyone -i out/Aurum-unsigned.shortcut -o out/Aurum.shortcut
+"""
+from __future__ import annotations
+
+import argparse
+import plistlib
+import uuid
+from pathlib import Path
+
+NAME = "Aurum: трата"
+OBJ = "￼"
+
+
+def uid() -> str:
+    return str(uuid.uuid4()).upper()
+
+
+def out(u: str, name: str) -> dict:
+    return {"Type": "ActionOutput", "OutputUUID": u, "OutputName": name}
+
+
+def attach(v: dict) -> dict:
+    return {"Value": v, "WFSerializationType": "WFTextTokenAttachment"}
+
+
+def tokens(*parts) -> dict:
+    """Text with variables: parts are str or variable dicts."""
+    s, rng = "", {}
+    for p in parts:
+        if isinstance(p, str):
+            s += p
+        else:
+            rng[f"{{{len(s.encode('utf-16-le')) // 2}, 1}}"] = p
+            s += OBJ
+    return {"Value": {"string": s, "attachmentsByRange": rng}, "WFSerializationType": "WFTextTokenString"}
+
+
+def fields(*pairs) -> dict:
+    return {"Value": {"WFDictionaryFieldValueItems": [
+        {"WFItemType": 0, "WFKey": tokens(k), "WFValue": v if isinstance(v, dict) else tokens(v)} for k, v in pairs
+    ]}, "WFSerializationType": "WFDictionaryFieldValue"}
+
+
+def act(ident: str, **params) -> dict:
+    return {"WFWorkflowActionIdentifier": ident, "WFWorkflowActionParameters": params}
+
+
+def build(server: str, key: str | None) -> dict:
+    api = server.rstrip("/") + "/api/quick/expense"
+    u_key, u_desc, u_amt, u_now, u_date, u_post, u_msg, u_err = (uid() for _ in range(8))
+    g_ok = uid()
+    a = [
+        # 0: the key (import question fills it when not baked in)
+        act("is.workflow.actions.gettext", UUID=u_key, WFTextActionText=key or ""),
+        act("is.workflow.actions.ask", UUID=u_desc, WFAskActionPrompt="Что купил?", WFInputType="Text"),
+        act("is.workflow.actions.ask", UUID=u_amt, WFAskActionPrompt="Сколько?", WFInputType="Number"),
+        # the phone's date, so a purchase after midnight lands on the right day
+        act("is.workflow.actions.date", UUID=u_now, WFDateActionMode="Current Date"),
+        act("is.workflow.actions.format.date", UUID=u_date, WFDateFormatStyle="Custom", WFDateFormat="yyyy-MM-dd",
+            WFDate=tokens(out(u_now, "Date"))),
+        act("is.workflow.actions.downloadurl", UUID=u_post, WFURL=api, WFHTTPMethod="POST", WFHTTPBodyType="JSON",
+            ShowHeaders=True,
+            WFHTTPHeaders=fields(("Authorization", tokens("Bearer ", out(u_key, "Text")))),
+            WFJSONValues=fields(
+                ("description", tokens(out(u_desc, "Provided Input"))),
+                ("amount", tokens(out(u_amt, "Provided Input"))),
+                ("date", tokens(out(u_date, "Formatted Date"))),
+            )),
+        act("is.workflow.actions.getvalueforkey", UUID=u_msg, WFDictionaryKey="message",
+            WFInput=attach(out(u_post, "Contents of URL"))),
+        # 100 = "has any value": recorded → the server's line; otherwise its reason
+        act("is.workflow.actions.conditional", WFControlFlowMode=0, GroupingIdentifier=g_ok, WFCondition=100,
+            WFInput={"Type": "Variable", "Variable": attach(out(u_msg, "Dictionary Value"))}),
+        act("is.workflow.actions.notification", WFNotificationActionTitle="Aurum",
+            WFNotificationActionBody=tokens(out(u_msg, "Dictionary Value")), WFNotificationActionSound=False),
+        act("is.workflow.actions.conditional", WFControlFlowMode=1, GroupingIdentifier=g_ok),
+        act("is.workflow.actions.getvalueforkey", UUID=u_err, WFDictionaryKey="detail",
+            WFInput=attach(out(u_post, "Contents of URL"))),
+        act("is.workflow.actions.notification", WFNotificationActionTitle="Aurum: не записано",
+            WFNotificationActionBody=tokens(out(u_err, "Dictionary Value")), WFNotificationActionSound=True),
+        act("is.workflow.actions.conditional", WFControlFlowMode=2, GroupingIdentifier=g_ok),
+    ]
+    return {
+        "WFWorkflowClientVersion": "3600.0.0",
+        "WFWorkflowMinimumClientVersion": 900,
+        "WFWorkflowMinimumClientVersionString": "900",
+        "WFWorkflowIcon": {"WFWorkflowIconStartColor": 2071128575, "WFWorkflowIconGlyphNumber": 59649},
+        "WFWorkflowImportQuestions": [] if key else [{
+            "ActionIndex": 0, "Category": "Parameter", "ParameterKey": "WFTextActionText", "DefaultValue": "",
+            "Text": "Ключ быстрой записи: Aurum → Настройки → «Быстрая запись с iPhone» → «Выпустить ключ»"}],
+        "WFWorkflowInputContentItemClasses": [],
+        "WFWorkflowOutputContentItemClasses": [],
+        "WFWorkflowTypes": [],
+        "WFQuickActionSurfaces": [],
+        "WFWorkflowHasShortcutInputVariables": False,
+        "WFWorkflowHasOutputFallback": False,
+        "WFWorkflowActions": a,
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--server", required=True, help="Aurum address, e.g. https://example.com")
+    ap.add_argument("--key", help="bake the quick-entry key in (personal copy; keep it out of git)")
+    ap.add_argument("-o", "--output", required=True, type=Path)
+    args = ap.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_bytes(plistlib.dumps(build(args.server, args.key), fmt=plistlib.FMT_BINARY))
+    print(args.output)
+
+
+if __name__ == "__main__":
+    main()

@@ -965,6 +965,40 @@ Single row, created automatically on first run — there's nothing to create, on
 - `monthly_income`: regular monthly income (`> 0`, `null` = not set). Percent budgets derive their
   limit from it; changing it re-derives them (see [Budgets](#budgets)).
 
+## Quick entry (iPhone shortcut)
+
+Record an expense from a phone shortcut without a login session: Back Tap runs the
+«Aurum: трата» shortcut, which asks for a name and an amount and posts them here with a
+personal key. Build the shortcut with `tools/shortcut/build_quick_expense.py` (server address
+and key are arguments; they never go into the repository).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/quick/expense` | `Authorization: Bearer aq_…` (quick key) | Record an expense. |
+| `GET` | `/quick/token` | login | `{has_token, quick_account_id}`. |
+| `POST` | `/quick/token` | login | Issue a new key (`{token}`, shown once; the old key stops working). |
+| `DELETE` | `/quick/token` | login | Revoke the key. |
+| `PATCH` | `/quick/settings` | login | `{quick_account_id}`: fallback account (`null` = first checking). |
+
+```json
+POST /quick/expense
+{"description": "Кофе", "amount": "249,90", "date": "2026-12-18"}
+// or one line: {"text": "Кофе 249,90"}
+→ 201 {"id": 1, "description": "Кофе", "amount": "249.90", "date": "2026-12-18",
+       "account_id": 1, "account_name": "Card", "category_id": 20, "category_name": "Dining Out",
+       "message": "Записано: Кофе — 249,90 ₽ · Dining Out · Card"}
+```
+
+- `amount` is text: spaces, a decimal comma and currency signs/words are accepted; must be `> 0`.
+- `date` is the phone's date; omitted = the server's today.
+- Category and account come from the newest earlier expense with the same name
+  (case-insensitive, description or merchant), then from one whose name starts the new one or
+  is started by it. No match → `quick_account_id`, else the first active checking account (then
+  any active account), category empty. An archived account from history is skipped.
+- Only a SHA-256 of the key is stored; keys are not part of backups. Errors come back as
+  `{"detail": "…"}` in Russian, ready for the shortcut's notification (401 = wrong/revoked key,
+  400 = no name / unreadable amount / no account yet).
+
 ## Backup & Restore
 
 A full snapshot of every table as one JSON document — the same mechanism the in-app Settings →
