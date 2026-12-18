@@ -1,15 +1,18 @@
 """Build the «Aurum: трата» iOS shortcut (unsigned .shortcut plist).
 
 Back Tap (Settings → Accessibility → Touch → Back Tap → Double Tap) runs it:
-it asks «Что купил?» and «Сколько?», gets the category and account lists
-from POST /api/quick/options (the last same-name expense's pick first),
-lets the user choose both, posts everything to POST /api/quick/expense
+it asks «Что купил?» and «Сколько?», posts them to POST /api/quick/expense
 with the personal quick-entry key (Settings → «Быстрая запись с iPhone»)
-and shows the server's answer as a notification.
+and shows the server's answer as a notification. The server takes the
+category and account from the last same-name expense.
+With --pick it also gets the category and account lists
+from POST /api/quick/options (the last same-name expense's pick first)
+and lets the user choose both before posting.
 
 The server URL and the key are arguments, never part of the repository:
     python build_quick_expense.py --server https://example.com --key aq_... -o out/Aurum-unsigned.shortcut
 Without --key the shortcut asks for the key once on import.
+Add --pick for the version with category/account pickers.
 Sign on a Mac (in Terminal.app):
     shortcuts sign --mode anyone -i out/Aurum-unsigned.shortcut -o out/Aurum.shortcut
 """
@@ -58,7 +61,7 @@ def act(ident: str, **params) -> dict:
     return {"WFWorkflowActionIdentifier": ident, "WFWorkflowActionParameters": params}
 
 
-def build(server: str, key: str | None) -> dict:
+def build(server: str, key: str | None, pick: bool = False) -> dict:
     api = server.rstrip("/") + "/api/quick"
     u_key, u_desc, u_amt, u_opt, u_cats, u_cat, u_accs, u_acc, u_now, u_date, u_post, u_msg, u_err, u_oerr = (
         uid() for _ in range(14)
@@ -70,27 +73,34 @@ def build(server: str, key: str | None) -> dict:
         act("is.workflow.actions.gettext", UUID=u_key, WFTextActionText=key or ""),
         act("is.workflow.actions.ask", UUID=u_desc, WFAskActionPrompt="Что купил?", WFInputType="Text"),
         act("is.workflow.actions.ask", UUID=u_amt, WFAskActionPrompt="Сколько?", WFInputType="Number"),
-        # both lists, the last same-name expense's category/account first
-        act("is.workflow.actions.downloadurl", UUID=u_opt, WFURL=api + "/options", WFHTTPMethod="POST",
-            WFHTTPBodyType="JSON", ShowHeaders=True, WFHTTPHeaders=auth,
-            WFJSONValues=fields(("description", tokens(out(u_desc, "Provided Input"))))),
-        act("is.workflow.actions.getvalueforkey", UUID=u_cats, WFDictionaryKey="categories",
-            WFInput=attach(out(u_opt, "Contents of URL"))),
-        # no lists (wrong key, server down) → say why and stop instead of an empty picker
-        act("is.workflow.actions.conditional", WFControlFlowMode=0, GroupingIdentifier=g_opts, WFCondition=101,
-            WFInput={"Type": "Variable", "Variable": attach(out(u_cats, "Dictionary Value"))}),
-        act("is.workflow.actions.getvalueforkey", UUID=u_oerr, WFDictionaryKey="detail",
-            WFInput=attach(out(u_opt, "Contents of URL"))),
-        act("is.workflow.actions.notification", WFNotificationActionTitle="Aurum: не записано",
-            WFNotificationActionBody=tokens(out(u_oerr, "Dictionary Value")), WFNotificationActionSound=True),
-        act("is.workflow.actions.exit"),
-        act("is.workflow.actions.conditional", WFControlFlowMode=2, GroupingIdentifier=g_opts),
-        act("is.workflow.actions.choosefromlist", UUID=u_cat, WFChooseFromListActionPrompt="Категория",
-            WFChooseFromListActionSelectMultiple=False, WFInput=attach(out(u_cats, "Dictionary Value"))),
-        act("is.workflow.actions.getvalueforkey", UUID=u_accs, WFDictionaryKey="accounts",
-            WFInput=attach(out(u_opt, "Contents of URL"))),
-        act("is.workflow.actions.choosefromlist", UUID=u_acc, WFChooseFromListActionPrompt="С какого счёта",
-            WFChooseFromListActionSelectMultiple=False, WFInput=attach(out(u_accs, "Dictionary Value"))),
+    ]
+    picks = []
+    if pick:
+        picks = [("category", tokens(out(u_cat, "Chosen Item"))), ("account", tokens(out(u_acc, "Chosen Item")))]
+        a += [
+            # both lists, the last same-name expense's category/account first
+            act("is.workflow.actions.downloadurl", UUID=u_opt, WFURL=api + "/options", WFHTTPMethod="POST",
+                WFHTTPBodyType="JSON", ShowHeaders=True, WFHTTPHeaders=auth,
+                WFJSONValues=fields(("description", tokens(out(u_desc, "Provided Input"))))),
+            act("is.workflow.actions.getvalueforkey", UUID=u_cats, WFDictionaryKey="categories",
+                WFInput=attach(out(u_opt, "Contents of URL"))),
+            # no lists (wrong key, server down) → say why and stop instead of an empty picker
+            act("is.workflow.actions.conditional", WFControlFlowMode=0, GroupingIdentifier=g_opts, WFCondition=101,
+                WFInput={"Type": "Variable", "Variable": attach(out(u_cats, "Dictionary Value"))}),
+            act("is.workflow.actions.getvalueforkey", UUID=u_oerr, WFDictionaryKey="detail",
+                WFInput=attach(out(u_opt, "Contents of URL"))),
+            act("is.workflow.actions.notification", WFNotificationActionTitle="Aurum: не записано",
+                WFNotificationActionBody=tokens(out(u_oerr, "Dictionary Value")), WFNotificationActionSound=True),
+            act("is.workflow.actions.exit"),
+            act("is.workflow.actions.conditional", WFControlFlowMode=2, GroupingIdentifier=g_opts),
+            act("is.workflow.actions.choosefromlist", UUID=u_cat, WFChooseFromListActionPrompt="Категория",
+                WFChooseFromListActionSelectMultiple=False, WFInput=attach(out(u_cats, "Dictionary Value"))),
+            act("is.workflow.actions.getvalueforkey", UUID=u_accs, WFDictionaryKey="accounts",
+                WFInput=attach(out(u_opt, "Contents of URL"))),
+            act("is.workflow.actions.choosefromlist", UUID=u_acc, WFChooseFromListActionPrompt="С какого счёта",
+                WFChooseFromListActionSelectMultiple=False, WFInput=attach(out(u_accs, "Dictionary Value"))),
+        ]
+    a += [
         # the phone's date, so a purchase after midnight lands on the right day
         act("is.workflow.actions.date", UUID=u_now, WFDateActionMode="Current Date"),
         act("is.workflow.actions.format.date", UUID=u_date, WFDateFormatStyle="Custom", WFDateFormat="yyyy-MM-dd",
@@ -101,8 +111,7 @@ def build(server: str, key: str | None) -> dict:
                 ("description", tokens(out(u_desc, "Provided Input"))),
                 ("amount", tokens(out(u_amt, "Provided Input"))),
                 ("date", tokens(out(u_date, "Formatted Date"))),
-                ("category", tokens(out(u_cat, "Chosen Item"))),
-                ("account", tokens(out(u_acc, "Chosen Item"))),
+                *picks,
             )),
         act("is.workflow.actions.getvalueforkey", UUID=u_msg, WFDictionaryKey="message",
             WFInput=attach(out(u_post, "Contents of URL"))),
@@ -140,10 +149,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--server", required=True, help="Aurum address, e.g. https://example.com")
     ap.add_argument("--key", help="bake the quick-entry key in (personal copy; keep it out of git)")
+    ap.add_argument("--pick", action="store_true", help="also choose the category and account from lists")
     ap.add_argument("-o", "--output", required=True, type=Path)
     args = ap.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(plistlib.dumps(build(args.server, args.key), fmt=plistlib.FMT_BINARY))
+    args.output.write_bytes(plistlib.dumps(build(args.server, args.key, args.pick), fmt=plistlib.FMT_BINARY))
     print(args.output)
 
 

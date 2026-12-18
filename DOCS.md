@@ -969,12 +969,13 @@ Single row, created automatically on first run — there's nothing to create, on
 
 Record an expense from a phone shortcut without a login session: Back Tap runs the
 «Aurum: трата» shortcut, which asks for a name and an amount and posts them here with a
-personal key. Build the shortcut with `tools/shortcut/build_quick_expense.py` (server address
-and key are arguments; they never go into the repository).
+personal key; the server picks the category and account. Build the shortcut with
+`tools/shortcut/build_quick_expense.py` (server address and key are arguments; they never go into
+the repository). `--pick` adds «Категория» / «С какого счёта» lists from `/quick/options`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/quick/options` | quick key | Category and account lists for the shortcut's pickers. |
+| `POST` | `/quick/options` | quick key | Category and account lists for the `--pick` shortcut's pickers. |
 | `POST` | `/quick/expense` | `Authorization: Bearer aq_…` (quick key) | Record an expense. |
 | `GET` | `/quick/token` | login | `{has_token, quick_account_id}`. |
 | `POST` | `/quick/token` | login | Issue a new key (`{token}`, shown once; the old key stops working). |
