@@ -376,7 +376,7 @@ const ru = {
   "settings.themeSystem": "Системная",
   "quick.title": "Быстрая запись с iPhone",
   "quick.description":
-    "Двойной стук по задней крышке → «Что купил?» → «Сколько?» — трата записывается сама. Категорию и счёт Aurum берёт из прошлой траты с таким же названием.",
+    "Двойной стук по задней крышке → «Что купил?» → «Цена?» — трата записывается сама. Категорию и счёт Aurum берёт из прошлой траты с таким же названием.",
   "quick.statusOn": "Ключ выпущен. Если он потерялся — выпустите новый, старый перестанет работать.",
   "quick.statusOff": "Ключа ещё нет.",
   "quick.issue": "Выпустить ключ",
@@ -1247,7 +1247,7 @@ const en: Record<keyof typeof ru, string> = {
   "settings.themeSystem": "System",
   "quick.title": "Quick entry from iPhone",
   "quick.description":
-    "Double-tap the back of the phone → “What did you buy?” → “How much?” — the expense is recorded. Aurum takes the category and account from the last expense with the same name.",
+    "Double-tap the back of the phone → “What did you buy?” → “Price?” — the expense is recorded. Aurum takes the category and account from the last expense with the same name.",
   "quick.statusOn": "A key is issued. Lost it? Issue a new one — the old one stops working.",
   "quick.statusOff": "No key yet.",
   "quick.issue": "Issue key",

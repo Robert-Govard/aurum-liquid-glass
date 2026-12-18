@@ -1,7 +1,7 @@
 """Build the «Aurum: трата» iOS shortcut (unsigned .shortcut plist).
 
 Back Tap (Settings → Accessibility → Touch → Back Tap → Double Tap) runs it:
-it asks «Что купил?» and «Сколько?», posts them to POST /api/quick/expense
+it asks «Что купил?» and «Цена?», posts them to POST /api/quick/expense
 with the personal quick-entry key (Settings → «Быстрая запись с iPhone»)
 and shows the server's answer as a notification. The server takes the
 category and account from the last same-name expense.
@@ -72,7 +72,7 @@ def build(server: str, key: str | None, pick: bool = False) -> dict:
         # 0: the key (import question fills it when not baked in)
         act("is.workflow.actions.gettext", UUID=u_key, WFTextActionText=key or ""),
         act("is.workflow.actions.ask", UUID=u_desc, WFAskActionPrompt="Что купил?", WFInputType="Text"),
-        act("is.workflow.actions.ask", UUID=u_amt, WFAskActionPrompt="Сколько?", WFInputType="Number"),
+        act("is.workflow.actions.ask", UUID=u_amt, WFAskActionPrompt="Цена?", WFInputType="Number"),
     ]
     picks = []
     if pick:
