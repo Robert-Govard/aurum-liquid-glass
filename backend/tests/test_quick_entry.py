@@ -249,3 +249,18 @@ async def test_same_label_twice_gets_the_parent(client, categories):
         "/quick/expense", json={"description": "x", "amount": "1", "category": "Продукты (Дом)"}, headers=_key(token)
     )
     assert resp.json()["category_id"] == child.json()["id"]
+
+
+async def test_labels_ignore_stray_spaces_in_names(client):
+    acc = (await client.post("/accounts", json={"name": "Бизнес ", "type": "checking", "currency": "USD"})).json()["id"]
+    cat = (await client.post("/categories", json={"name": "Сервер ", "kind": "expense", "color": "#123456"})).json()["id"]
+    token = await _issue(client)
+
+    opts = (await client.post("/quick/options", json={}, headers=_key(token))).json()
+    assert "Бизнес" in opts["accounts"] and "Сервер" in opts["categories"]
+    resp = await client.post(
+        "/quick/expense", json={"description": "x", "amount": "1", "category": "Сервер", "account": "Бизнес"},
+        headers=_key(token),
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["account_id"] == acc and resp.json()["category_id"] == cat

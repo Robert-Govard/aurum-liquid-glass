@@ -68,6 +68,9 @@ NO_CATEGORY = "Без категории"
 
 
 def category_label(name: str) -> str:
+    # Stripped: a stray trailing space in a name would otherwise make the
+    # label the shortcut sends back (trimmed) miss its category.
+    name = name.strip()
     return _DEFAULT_CATEGORY_LABELS.get(name, name)
 
 
@@ -213,10 +216,11 @@ async def _account_labels(session: AsyncSession, user_id: int) -> list[tuple[str
             .order_by(case((Account.type == AccountType.CHECKING, 0), else_=1), Account.id)
         )
     ).scalars().all()
+    # Stripped for the same reason as category_label.
     counts: dict[str, int] = {}
     for a in accounts:
-        counts[a.name] = counts.get(a.name, 0) + 1
-    return [(a.name if counts[a.name] == 1 else f"{a.name} (#{a.id})", a) for a in accounts]
+        counts[a.name.strip()] = counts.get(a.name.strip(), 0) + 1
+    return [(a.name.strip() if counts[a.name.strip()] == 1 else f"{a.name.strip()} (#{a.id})", a) for a in accounts]
 
 
 def _first(items: list[str], first: str | None) -> list[str]:
