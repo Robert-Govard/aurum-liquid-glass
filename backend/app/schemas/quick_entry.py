@@ -19,6 +19,27 @@ class QuickExpenseInput(BaseModel):
     # The phone's own date (yyyy-MM-dd), so a purchase just after midnight
     # lands on the right day whatever timezone the server runs in.
     date: date_ | None = None
+    # Labels picked in the shortcut from POST /quick/options (category and
+    # account as shown there). Omitted = guessed from history, as before;
+    # the category's NO_CATEGORY label = leave it empty.
+    category: str | None = Field(default=None, max_length=200)
+    account: str | None = Field(default=None, max_length=200)
+
+
+class QuickOptionsInput(BaseModel):
+    # The name just typed: the category/account of the last expense with
+    # this name go first in the lists.
+    description: str | None = Field(default=None, max_length=255)
+
+
+class QuickOptions(BaseModel):
+    """What the shortcut shows in its two «Choose from list» steps. The
+    suggested label (if any) is also the first item of its list."""
+
+    categories: list[str]
+    accounts: list[str]
+    suggested_category: str | None
+    suggested_account: str | None
 
 
 class QuickExpenseResult(BaseModel):

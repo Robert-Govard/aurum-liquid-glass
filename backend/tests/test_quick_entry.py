@@ -180,3 +180,72 @@ async def test_keys_are_per_user(client, categories):
     # B's expense lands on B's account and doesn't borrow A's history.
     assert resp.json()["account_id"] == b_acc
     assert resp.json()["category_id"] is None
+
+
+async def test_options_put_the_last_same_name_pick_first(client, categories):
+    main = (await client.post("/accounts", json={"name": "Карта", "type": "checking", "currency": "USD"})).json()["id"]
+    envelope = (await client.post("/accounts", json={"name": "Конверт", "type": "savings", "currency": "USD"})).json()["id"]
+    await client.post("/accounts", json={"name": "Старый", "type": "savings", "currency": "USD"})
+    await client.post("/transactions", json=txn_payload(main, description="Такси", category_id=categories["Transportation"]["id"]))
+    await client.post("/transactions", json=txn_payload(envelope, description="Магнит", category_id=categories["Groceries"]["id"]))
+    token = await _issue(client)
+
+    resp = await client.post("/quick/options", json={"description": "магнит"}, headers=_key(token))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    # Seeded names in Russian; the guess first, «Без категории» last.
+    assert body["suggested_category"] == "Продукты" == body["categories"][0]
+    assert body["categories"][-1] == "Без категории"
+    assert "Транспорт" in body["categories"] and "Groceries" not in body["categories"]
+    assert body["suggested_account"] == "Конверт" == body["accounts"][0]
+    assert set(body["accounts"]) == {"Карта", "Конверт", "Старый"}
+
+    new_name = (await client.post("/quick/options", json={"description": "Что-то новое"}, headers=_key(token))).json()
+    assert new_name["suggested_category"] is None
+    assert new_name["suggested_account"] == "Карта" == new_name["accounts"][0]
+
+    assert (await client.post("/quick/options", json={}, headers=_key("aq_nope"))).status_code == 401
+
+
+async def test_picked_labels_win_over_the_guess(client, categories):
+    main = (await client.post("/accounts", json={"name": "Карта", "type": "checking", "currency": "USD"})).json()["id"]
+    envelope = (await client.post("/accounts", json={"name": "Конверт", "type": "savings", "currency": "USD"})).json()["id"]
+    await client.post("/transactions", json=txn_payload(main, description="Магнит", category_id=categories["Groceries"]["id"]))
+    token = await _issue(client)
+
+    resp = await client.post(
+        "/quick/expense",
+        json={"description": "Магнит", "amount": "50", "category": "Кафе и рестораны", "account": "Конверт"},
+        headers=_key(token),
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["category_id"] == categories["Dining Out"]["id"]
+    assert resp.json()["account_id"] == envelope
+    assert "Кафе и рестораны · Конверт" in resp.json()["message"]
+
+    none = await client.post(
+        "/quick/expense", json={"description": "Магнит", "amount": "5", "category": "Без категории"}, headers=_key(token)
+    )
+    # No account picked: the newest «Магнит» (the one just recorded) decides.
+    assert none.json()["category_id"] is None and none.json()["account_id"] == envelope
+
+    for bad in ({"category": "Нет такой"}, {"account": "Нет такого"}):
+        r = await client.post("/quick/expense", json={"description": "x", "amount": "1", **bad}, headers=_key(token))
+        assert r.status_code == 400 and "не найден" in r.json()["detail"]
+
+
+async def test_same_label_twice_gets_the_parent(client, categories):
+    await client.post("/accounts", json={"name": "Карта", "type": "checking", "currency": "USD"})
+    parent = (await client.post("/categories", json={"name": "Дом", "kind": "expense", "color": "#123456"})).json()["id"]
+    child = await client.post(
+        "/categories", json={"name": "Продукты", "kind": "expense", "color": "#123456", "parent_id": parent}
+    )
+    assert child.status_code == 201, child.text
+    token = await _issue(client)
+
+    labels = (await client.post("/quick/options", json={}, headers=_key(token))).json()["categories"]
+    assert "Продукты (Дом)" in labels
+    resp = await client.post(
+        "/quick/expense", json={"description": "x", "amount": "1", "category": "Продукты (Дом)"}, headers=_key(token)
+    )
+    assert resp.json()["category_id"] == child.json()["id"]

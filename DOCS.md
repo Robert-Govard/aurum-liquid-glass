@@ -974,6 +974,7 @@ and key are arguments; they never go into the repository).
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
+| `POST` | `/quick/options` | quick key | Category and account lists for the shortcut's pickers. |
 | `POST` | `/quick/expense` | `Authorization: Bearer aq_…` (quick key) | Record an expense. |
 | `GET` | `/quick/token` | login | `{has_token, quick_account_id}`. |
 | `POST` | `/quick/token` | login | Issue a new key (`{token}`, shown once; the old key stops working). |
@@ -989,6 +990,12 @@ POST /quick/expense
        "message": "Записано: Кофе — 249,90 ₽ · Dining Out · Card"}
 ```
 
+- `POST /quick/options {"description": "Кофе"}` → `{categories, accounts, suggested_category,
+  suggested_account}`: expense categories as labels (seeded names in Russian, «Name (Parent)» when
+  two read the same), most used first, plus `"Без категории"` last; active accounts. The last
+  same-name expense's category/account (else the fallback account) is suggested and listed first.
+- `category` / `account` in `/quick/expense`: labels from `/quick/options`; they win over the
+  guess. `"Без категории"` = no category; an unknown label is a 400. Omitted = guessed (below).
 - `amount` is text: spaces, a decimal comma and currency signs/words are accepted; must be `> 0`.
 - `date` is the phone's date; omitted = the server's today.
 - Category and account come from the newest earlier expense with the same name

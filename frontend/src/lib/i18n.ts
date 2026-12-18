@@ -376,7 +376,7 @@ const ru = {
   "settings.themeSystem": "Системная",
   "quick.title": "Быстрая запись с iPhone",
   "quick.description":
-    "Двойной стук по задней крышке → «Что купил?» → «Сколько?» — трата записывается сама. Категорию и счёт Aurum берёт из прошлой траты с таким же названием.",
+    "Двойной стук по задней крышке → «Что купил?» → «Сколько?» → выбор категории и счёта → трата записана. Первыми в списках стоят категория и счёт прошлой траты с таким же названием.",
   "quick.statusOn": "Ключ выпущен. Если он потерялся — выпустите новый, старый перестанет работать.",
   "quick.statusOff": "Ключа ещё нет.",
   "quick.issue": "Выпустить ключ",
@@ -389,7 +389,7 @@ const ru = {
   "quick.copied": "Скопировано",
   "quick.account": "Счёт для новых названий",
   "quick.accountAuto": "Первый текущий счёт",
-  "quick.accountHint": "Сюда попадают траты с названием, которого ещё не было.",
+  "quick.accountHint": "Он стоит первым в списке счетов, когда название новое.",
   "quick.howTo":
     "На iPhone: Настройки → Универсальный доступ → Касание → Касание задней панели → Двойное касание → «Aurum: трата».",
   "quick.server": "Адрес сервера для команды: {server}",
@@ -1247,7 +1247,7 @@ const en: Record<keyof typeof ru, string> = {
   "settings.themeSystem": "System",
   "quick.title": "Quick entry from iPhone",
   "quick.description":
-    "Double-tap the back of the phone → “What did you buy?” → “How much?” — the expense is recorded. Aurum takes the category and account from the last expense with the same name.",
+    "Double-tap the back of the phone → “What did you buy?” → “How much?” → pick a category and an account → recorded. The last same-name expense's category and account come first in the lists.",
   "quick.statusOn": "A key is issued. Lost it? Issue a new one — the old one stops working.",
   "quick.statusOff": "No key yet.",
   "quick.issue": "Issue key",
@@ -1260,7 +1260,7 @@ const en: Record<keyof typeof ru, string> = {
   "quick.copied": "Copied",
   "quick.account": "Account for new names",
   "quick.accountAuto": "First checking account",
-  "quick.accountHint": "Expenses with a name never seen before go here.",
+  "quick.accountHint": "It comes first in the account list when the name is new.",
   "quick.howTo":
     "On iPhone: Settings → Accessibility → Touch → Back Tap → Double Tap → “Aurum: трата”.",
   "quick.server": "Server address for the shortcut: {server}",

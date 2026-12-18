@@ -1,5 +1,5 @@
-"""Quick entry routes: POST /quick/expense takes the personal key from an
-iPhone shortcut (Authorization: Bearer aq_…); the /quick/token and
+"""Quick entry routes: POST /quick/options and /quick/expense take the
+personal key from an iPhone shortcut (Authorization: Bearer aq_…); the /quick/token and
 /quick/settings routes are for the logged-in app (Settings page) to issue,
 revoke and configure that key. See services/quick_entry_service.py."""
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +15,8 @@ from app.schemas.quick_entry import (
     QuickEntryToken,
     QuickExpenseInput,
     QuickExpenseResult,
+    QuickOptions,
+    QuickOptionsInput,
 )
 from app.services import quick_entry_service
 from app.services.scoped import get_owned_or_404
@@ -44,6 +46,17 @@ async def quick_expense(
     user: User = Depends(get_quick_user),
 ) -> QuickExpenseResult:
     return await quick_entry_service.record_expense(session, user, payload)
+
+
+@router.post("/options", response_model=QuickOptions)
+async def quick_options(
+    payload: QuickOptionsInput,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_quick_user),
+) -> QuickOptions:
+    """Category and account lists for the shortcut's two pickers (POST so
+    the typed name travels in the body, not URL-encoded by the shortcut)."""
+    return await quick_entry_service.options(session, user, payload.description)
 
 
 @router.get("/token", response_model=QuickEntryStatus)

@@ -1,7 +1,9 @@
 """Build the «Aurum: трата» iOS shortcut (unsigned .shortcut plist).
 
 Back Tap (Settings → Accessibility → Touch → Back Tap → Double Tap) runs it:
-it asks «Что купил?» and «Сколько?», posts them to POST /api/quick/expense
+it asks «Что купил?» and «Сколько?», gets the category and account lists
+from POST /api/quick/options (the last same-name expense's pick first),
+lets the user choose both, posts everything to POST /api/quick/expense
 with the personal quick-entry key (Settings → «Быстрая запись с iPhone»)
 and shows the server's answer as a notification.
 
@@ -57,25 +59,50 @@ def act(ident: str, **params) -> dict:
 
 
 def build(server: str, key: str | None) -> dict:
-    api = server.rstrip("/") + "/api/quick/expense"
-    u_key, u_desc, u_amt, u_now, u_date, u_post, u_msg, u_err = (uid() for _ in range(8))
-    g_ok = uid()
+    api = server.rstrip("/") + "/api/quick"
+    u_key, u_desc, u_amt, u_opt, u_cats, u_cat, u_accs, u_acc, u_now, u_date, u_post, u_msg, u_err, u_oerr = (
+        uid() for _ in range(14)
+    )
+    g_opts, g_ok = uid(), uid()
+    auth = fields(("Authorization", tokens("Bearer ", out(u_key, "Text"))))
     a = [
         # 0: the key (import question fills it when not baked in)
         act("is.workflow.actions.gettext", UUID=u_key, WFTextActionText=key or ""),
         act("is.workflow.actions.ask", UUID=u_desc, WFAskActionPrompt="Что купил?", WFInputType="Text"),
         act("is.workflow.actions.ask", UUID=u_amt, WFAskActionPrompt="Сколько?", WFInputType="Number"),
+        # both lists, the last same-name expense's category/account first
+        act("is.workflow.actions.downloadurl", UUID=u_opt, WFURL=api + "/options", WFHTTPMethod="POST",
+            WFHTTPBodyType="JSON", ShowHeaders=True, WFHTTPHeaders=auth,
+            WFJSONValues=fields(("description", tokens(out(u_desc, "Provided Input"))))),
+        act("is.workflow.actions.getvalueforkey", UUID=u_cats, WFDictionaryKey="categories",
+            WFInput=attach(out(u_opt, "Contents of URL"))),
+        # no lists (wrong key, server down) → say why and stop instead of an empty picker
+        act("is.workflow.actions.conditional", WFControlFlowMode=0, GroupingIdentifier=g_opts, WFCondition=101,
+            WFInput={"Type": "Variable", "Variable": attach(out(u_cats, "Dictionary Value"))}),
+        act("is.workflow.actions.getvalueforkey", UUID=u_oerr, WFDictionaryKey="detail",
+            WFInput=attach(out(u_opt, "Contents of URL"))),
+        act("is.workflow.actions.notification", WFNotificationActionTitle="Aurum: не записано",
+            WFNotificationActionBody=tokens(out(u_oerr, "Dictionary Value")), WFNotificationActionSound=True),
+        act("is.workflow.actions.exit"),
+        act("is.workflow.actions.conditional", WFControlFlowMode=2, GroupingIdentifier=g_opts),
+        act("is.workflow.actions.choosefromlist", UUID=u_cat, WFChooseFromListActionPrompt="Категория",
+            WFChooseFromListActionSelectMultiple=False, WFInput=attach(out(u_cats, "Dictionary Value"))),
+        act("is.workflow.actions.getvalueforkey", UUID=u_accs, WFDictionaryKey="accounts",
+            WFInput=attach(out(u_opt, "Contents of URL"))),
+        act("is.workflow.actions.choosefromlist", UUID=u_acc, WFChooseFromListActionPrompt="С какого счёта",
+            WFChooseFromListActionSelectMultiple=False, WFInput=attach(out(u_accs, "Dictionary Value"))),
         # the phone's date, so a purchase after midnight lands on the right day
         act("is.workflow.actions.date", UUID=u_now, WFDateActionMode="Current Date"),
         act("is.workflow.actions.format.date", UUID=u_date, WFDateFormatStyle="Custom", WFDateFormat="yyyy-MM-dd",
             WFDate=tokens(out(u_now, "Date"))),
-        act("is.workflow.actions.downloadurl", UUID=u_post, WFURL=api, WFHTTPMethod="POST", WFHTTPBodyType="JSON",
-            ShowHeaders=True,
-            WFHTTPHeaders=fields(("Authorization", tokens("Bearer ", out(u_key, "Text")))),
+        act("is.workflow.actions.downloadurl", UUID=u_post, WFURL=api + "/expense", WFHTTPMethod="POST",
+            WFHTTPBodyType="JSON", ShowHeaders=True, WFHTTPHeaders=auth,
             WFJSONValues=fields(
                 ("description", tokens(out(u_desc, "Provided Input"))),
                 ("amount", tokens(out(u_amt, "Provided Input"))),
                 ("date", tokens(out(u_date, "Formatted Date"))),
+                ("category", tokens(out(u_cat, "Chosen Item"))),
+                ("account", tokens(out(u_acc, "Chosen Item"))),
             )),
         act("is.workflow.actions.getvalueforkey", UUID=u_msg, WFDictionaryKey="message",
             WFInput=attach(out(u_post, "Contents of URL"))),
