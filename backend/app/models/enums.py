@@ -27,7 +27,6 @@ class AssetClass(str, enum.Enum):
     balances instead — see services/net_worth_service.py)."""
 
     INVESTMENTS = "investments"
-    CRYPTO = "crypto"
     REAL_ESTATE = "real_estate"
     VEHICLES = "vehicles"
     PRECIOUS_METALS = "precious_metals"
@@ -49,11 +48,6 @@ class RecurringFrequency(str, enum.Enum):
     WEEKLY = "weekly"
     MONTHLY = "monthly"
     YEARLY = "yearly"
-
-
-class CryptoTransactionType(str, enum.Enum):
-    BUY = "buy"
-    SELL = "sell"
 
 
 class RiskLevel(str, enum.Enum):

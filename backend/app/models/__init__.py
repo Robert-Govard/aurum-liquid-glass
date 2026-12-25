@@ -3,7 +3,6 @@ from app.models.allocation import AllocationProfile, AllocationRemainderShare, A
 from app.models.asset import Asset, AssetValuation
 from app.models.budget import Budget
 from app.models.category import Category
-from app.models.crypto import CryptoHolding, CryptoPortfolio, CryptoSyncState, CryptoTransaction
 from app.models.goal import Goal, GoalContribution
 from app.models.recurring import RecurringTransaction
 from app.models.refresh_token import RefreshToken
@@ -24,10 +23,6 @@ __all__ = [
     "AssetValuation",
     "Budget",
     "Category",
-    "CryptoHolding",
-    "CryptoPortfolio",
-    "CryptoSyncState",
-    "CryptoTransaction",
     "Goal",
     "GoalContribution",
     "RecurringTransaction",

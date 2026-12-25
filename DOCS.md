@@ -29,7 +29,6 @@ like Postman/Insomnia.
 - [Income Allocation](#income-allocation)
 - [Turnover (resale bookkeeping)](#turnover-resale-bookkeeping)
 - [Assets & Net Worth](#assets--net-worth)
-- [Crypto](#crypto)
 - [Dashboard, Cash Flow & Reports](#dashboard-cash-flow--reports)
 - [Insights & Advice](#insights--advice)
 - [Settings](#settings)
@@ -688,7 +687,7 @@ Turnover settings, products, purchases and sales are included in [Backup & Resto
 
 ## Assets & Net Worth
 
-Assets are manually tracked, non-cash net-worth components — investments, crypto, real estate,
+Assets are manually tracked, non-cash net-worth components — investments, real estate,
 vehicles, precious metals, etc. Cash is **not** an asset; it's derived automatically from account
 balances and shows up in the net worth summary alongside assets, not as an `Asset` row.
 
@@ -696,7 +695,7 @@ Each asset has a value **history** (`AssetValuation` rows, one per date) rather 
 number — creating an asset seeds its first valuation, and you add more over time to track
 appreciation/depreciation.
 
-**`AssetClass`:** `investments` · `crypto` · `real_estate` · `vehicles` · `precious_metals` · `other`
+**`AssetClass`:** `investments` · `real_estate` · `vehicles` · `precious_metals` · `other`
 **`CapitalRole`** (how it behaves month to month — user-tagged, not inferred): `income` (e.g. a
 rented-out apartment) · `neutral` (e.g. a laptop used for work) · `drain` (e.g. a depreciating
 personal vehicle)
@@ -755,127 +754,6 @@ personal vehicle)
   ]
 }
 ```
-
-## Crypto
-
-Live-priced crypto holdings with a full buy/sell history — a CoinMarketCap-style portfolio view, kept
-current against [CoinGecko](https://www.coingecko.com/en/api/pricing)'s Demo API. Under the hood each
-holding **is** an Asset (`asset_class=crypto`, see [Assets & Net Worth](#assets--net-worth)) — deleting
-one is `DELETE /assets/{asset_id}`, not a separate endpoint, and it shows up in `/net-worth/summary`
-like any other asset automatically.
-
-**Quantity and average buy price are never sent directly — they're derived** from a log of buy/sell
-transactions, using the weighted-average-cost method: a buy blends into the running average cost; a
-sell reduces quantity but leaves the average cost of what's still held unchanged. This is the same
-"record events, derive the total" shape as [Goals](#goals)' contribution log.
-
-Requires `AURUM_COINGECKO_API_KEY` in `.env` (a free Demo key, no card required). Endpoints that need
-CoinGecko (`/crypto/holdings` on creation, `/crypto/refresh`, `/crypto/search`) return `400` with a
-message telling you so if it's unset — adding a transaction to an existing holding never needs it at
-all (see below).
-
-Prices are **never** fetched in the background — there's no scheduler in this stack. Two triggers
-only: `POST /crypto/refresh` (a manual "refresh now"), and a lazy check on every `GET
-/crypto/holdings` that only actually calls CoinGecko once 24h have passed since the last successful
-sync. If CoinGecko is unreachable, existing values are left untouched and `error_key` is set instead
-of the whole request failing.
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/crypto/holdings` | List holdings with live price, 1h/24h/7d % change, computed quantity/avg buy price/P&L. Also runs the lazy once-a-day auto-refresh. |
-| `POST` | `/crypto/refresh` | Force a price refresh right now, bypassing the 24h window. |
-| `POST` | `/crypto/holdings` | Add a new holding — its first buy transaction, inline. Fetches today's price immediately so it isn't `null` until the next sync. |
-| `POST` | `/crypto/holdings/{asset_id}/transactions` | Buy more of, or sell some of, a coin already tracked. Never calls CoinGecko — value is recomputed from the last cached price. `400` if a sell would exceed what's currently held. |
-| `GET` | `/crypto/holdings/{asset_id}/transactions` | Full buy/sell history for one holding, newest first. |
-| `PATCH` | `/crypto/transactions/{transaction_id}` | Edit an existing transaction (partial — send only the fields you're changing). Never calls CoinGecko. `400` if changing a sell's quantity would exceed what the rest of the log leaves held. |
-| `DELETE` | `/crypto/transactions/{transaction_id}` | Remove one transaction; quantity/avg buy price/value are recomputed from what's left. |
-| `GET` | `/crypto/search` | `?q=` — search CoinGecko for a coin to add (name/ticker, returns its `coingecko_id` + logo). |
-| `GET` | `/crypto/history` | `?range=7d\|30d\|90d\|all` (default `30d`) — total crypto holdings value over time, for the portfolio chart. No `24h` — resolution is only as dense as the sync cadence above. |
-
-**Create body** (`POST /crypto/holdings`):
-
-```json
-{
-  "coingecko_id": "bitcoin",
-  "symbol": "btc",
-  "name": "Bitcoin",
-  "thumb_url": "https://...",
-  "quantity": "0.05",
-  "price_per_unit": "55000",
-  "date": "2026-08-01",
-  "note": null
-}
-```
-
-`coingecko_id` is CoinGecko's own stable id (not the ticker — tickers collide across unrelated
-coins) — get it from `/crypto/search` rather than guessing. `quantity`/`price_per_unit` support up to
-18 decimal places (wei-level token amounts). `price_per_unit` is what you actually paid, in the app's
-display currency — it's stored as-is, never re-derived from market data later.
-
-**Add a transaction** (`POST /crypto/holdings/{asset_id}/transactions`):
-
-```json
-{ "type": "sell", "quantity": "0.02", "price_per_unit": "61000", "date": "2026-08-30", "note": null }
-```
-
-`type` is `"buy"` or `"sell"`.
-
-**`GET /crypto/holdings` / `POST /crypto/refresh` response:**
-
-```json
-{
-  "synced": true,
-  "last_synced_at": "2026-08-30T12:00:00Z",
-  "error_key": null,
-  "holdings": [
-    {
-      "asset_id": 7,
-      "coingecko_id": "bitcoin",
-      "symbol": "BTC",
-      "name": "Bitcoin",
-      "thumb_url": "https://...",
-      "quantity": "0.05",
-      "avg_buy_price": "55000.00",
-      "current_price": "61000.00",
-      "price_change_1h": "0.12",
-      "price_change_24h": "2.30",
-      "price_change_7d": "-1.80",
-      "value": "3050.00",
-      "cost_basis": "2750.00",
-      "profit_loss": "300.00",
-      "profit_loss_percent": 10.91
-    }
-  ]
-}
-```
-
-`current_price`/`value` are `null` only for a holding whose very first price fetch failed (CoinGecko
-was down right when it was added) — distinct from a real `0`. `avg_buy_price`/`cost_basis`/
-`profit_loss`/`profit_loss_percent` are `null` once a holding's quantity has been fully sold down to
-zero (nothing left to have a cost basis). `error_key` is `"unreachable"` when a sync attempt couldn't
-reach CoinGecko (existing values are kept as-is), or `null` otherwise.
-
-**`GET /crypto/history` response:**
-
-```json
-{
-  "range": "30d",
-  "current": "9727.68",
-  "change_amount": "1240.16",
-  "change_percent": 14.6,
-  "series": [
-    { "date": "2026-08-01", "value": "8487.52" },
-    { "date": "2026-08-02", "value": "8487.52" }
-  ]
-}
-```
-
-One point per calendar day, forward-filled from whatever `AssetValuation` snapshots actually exist
-(same technique as `/net-worth/summary`'s own `series`, just scoped to crypto-class assets) — a day
-with no sync simply repeats the last known total rather than leaving a gap. Total invested (cost
-basis), all-time profit/loss, and best/worst performer aren't separate endpoints — they're trivial to
-derive client-side by summing/comparing the `value`/`cost_basis`/`profit_loss_percent` fields already
-in every `GET /crypto/holdings` response.
 
 ## Dashboard, Cash Flow & Reports
 

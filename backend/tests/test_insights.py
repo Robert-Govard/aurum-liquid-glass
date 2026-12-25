@@ -126,7 +126,7 @@ async def test_idle_cash_is_still_scoped_after_net_worth_signals_were_added(clie
     b_tokens = await register_user(client, "insightsb2@example.com")
     await client.post(
         "/assets",
-        json={"name": "B's Crypto", "asset_class": "crypto", "value": "999999.00", "as_of_date": date.today().isoformat(),
+        json={"name": "B's Startup", "asset_class": "other", "value": "999999.00", "as_of_date": date.today().isoformat(),
               "risk_level": "high", "capital_role": "drain"},
         headers=auth_headers(b_tokens["access_token"]),
     )

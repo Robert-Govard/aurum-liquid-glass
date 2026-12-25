@@ -389,3 +389,27 @@ async def test_backup_roundtrip_keeps_income_percent_bank(client: AsyncClient, a
     assert accounts[envelope]["bank"] == "Test Bank"
     rule = (await client.get("/allocation/profiles")).json()[0]["rules"][0]
     assert rule["amount_from_budget"] is True
+
+
+async def test_import_of_a_backup_with_the_removed_crypto_section(client: AsyncClient, account_id):
+    """Backups made before 1.14.0 can carry crypto tables and crypto-class
+    assets. They must still restore: the tables are ignored, and the asset
+    keeps its value as OTHER."""
+    payload = (await client.get("/backup/export")).json()
+    assert not any(key.startswith("crypto") for key in payload)
+    payload["assets"] = [{"id": 1, "name": "Bitcoin", "asset_class": "crypto", "currency": "USD", "notes": None}]
+    payload["asset_valuations"] = [{"id": 1, "asset_id": 1, "value": "3900.00", "as_of_date": "2026-08-14"}]
+    payload["crypto_portfolios"] = [{"id": 1, "name": "Main Portfolio", "color": None, "is_archived": False}]
+    payload["crypto_holdings"] = [
+        {"asset_id": 1, "portfolio_id": 1, "coingecko_id": "bitcoin", "symbol": "BTC", "name": "Bitcoin", "thumb_url": None}
+    ]
+    payload["crypto_transactions"] = []
+
+    resp = await client.post("/backup/import", json=payload)
+    assert resp.status_code in (200, 204), resp.text
+
+    assets = (await client.get("/assets")).json()
+    assert [(a["name"], a["asset_class"]) for a in assets] == [("Bitcoin", "other")]
+    breakdown = {row["key"]: row for row in (await client.get("/net-worth/summary")).json()["breakdown"]}
+    assert "crypto" not in breakdown
+    assert float(breakdown["other"]["amount"]) == 3900.0

@@ -16,8 +16,8 @@ async def get_or_create_app_settings(session: AsyncSession, user_id: int) -> App
     lowest-id existing row (ORDER BY was required there for determinism,
     since an unordered LIMIT 1 has no guaranteed order once there are many
     per-user rows), or created an ownerless row if none existed yet.
-    crypto_service.py's three call sites were the last ones relying on
-    that fallback (from before crypto routes sat behind get_current_user);
+    The crypto service's three call sites (removed in 1.14.0) were the last
+    ones relying on that fallback;
     once they were converted to pass a real user_id, no call site depended
     on the None path anymore, and the final multi-tenant NOT NULL cutover
     on AppSettings.user_id (see the make_user_id_not_null migration) made

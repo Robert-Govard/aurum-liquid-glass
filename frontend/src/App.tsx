@@ -15,14 +15,12 @@ import { BudgetPage } from "@/pages/BudgetPage";
 import { AllocationPage } from "@/pages/AllocationPage";
 import { CashFlowPage } from "@/pages/CashFlowPage";
 import { CategoriesPage } from "@/pages/CategoriesPage";
-import { CryptoPage } from "@/pages/CryptoPage";
 import { CsvImportPage } from "@/pages/CsvImportPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { GoalsPage } from "@/pages/GoalsPage";
 import { NetWorthPage } from "@/pages/NetWorthPage";
 import { RecurringPage } from "@/pages/RecurringPage";
 import { ReportsPage } from "@/pages/ReportsPage";
-import { RoiPage } from "@/pages/RoiPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TransactionsPage } from "@/pages/TransactionsPage";
 import { TurnoverForecastPage } from "@/pages/turnover/TurnoverForecastPage";
@@ -71,8 +69,6 @@ export default function App() {
           <Routes>
             <Route path="/" element={<DashboardPage />} />
             <Route path="/net-worth" element={<NetWorthPage />} />
-            <Route path="/crypto" element={<CryptoPage />} />
-            <Route path="/roi" element={<RoiPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/cash-flow" element={<CashFlowPage />} />
@@ -100,6 +96,10 @@ export default function App() {
                 маршрута он не совпадёт ни с одним <Route> выше и контент
                 останется пустым. Редиректим на главную. */}
             <Route path="/verify-email" element={<Navigate to="/" replace />} />
+            {/* Разделы «Криптовалюта» и «Доходность» убраны в 1.14.0 — старые
+                закладки ведут на главную, а не на пустую страницу. */}
+            <Route path="/crypto" element={<Navigate to="/" replace />} />
+            <Route path="/roi" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
       </div>

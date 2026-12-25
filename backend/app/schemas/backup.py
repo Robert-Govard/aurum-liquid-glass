@@ -3,7 +3,7 @@ from datetime import date as date_
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import (
     AccountType,
@@ -11,7 +11,6 @@ from app.models.enums import (
     AssetClass,
     CapitalRole,
     CategoryKind,
-    CryptoTransactionType,
     PurchaseStatus,
     RecurringFrequency,
     RiskLevel,
@@ -107,6 +106,13 @@ class AssetBackup(BaseModel):
     # imports cleanly under the same format version.
     risk_level: RiskLevel = RiskLevel.MEDIUM
 
+    @field_validator("asset_class", mode="before")
+    @classmethod
+    def _crypto_becomes_other(cls, value: object) -> object:
+        """The crypto class was removed in 1.14.0 — an older backup's coins
+        are restored as OTHER, so the net worth keeps their value."""
+        return AssetClass.OTHER if value == "crypto" else value
+
 
 class AssetValuationBackup(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -115,54 +121,6 @@ class AssetValuationBackup(BaseModel):
     asset_id: int
     value: Decimal
     as_of_date: date_
-
-
-class CryptoPortfolioBackup(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    name: str
-    color: str | None
-    is_archived: bool
-
-
-class CryptoHoldingBackup(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    # asset_id doubles as this row's own primary key (see
-    # models/crypto.py's CryptoHolding) — there's no separate `id`. No
-    # quantity here — it's derived from crypto_transactions below, not
-    # stored.
-    asset_id: int
-    # Defaulted so a backup exported before crypto portfolios existed still
-    # imports cleanly under the same format version — restore_backup()
-    # resolves a missing/unknown portfolio_id to an auto-created fallback
-    # portfolio (see services/backup_service.py).
-    portfolio_id: int | None = None
-    coingecko_id: str
-    symbol: str
-    name: str
-    thumb_url: str | None
-    last_price: Decimal | None = None
-    price_change_1h: Decimal | None = None
-    price_change_24h: Decimal | None = None
-    price_change_7d: Decimal | None = None
-    # Defaulted so a backup exported before 30d/1y existed still imports
-    # cleanly under the same format version.
-    price_change_30d: Decimal | None = None
-    price_change_1y: Decimal | None = None
-
-
-class CryptoTransactionBackup(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    asset_id: int
-    type: CryptoTransactionType
-    quantity: Decimal
-    price_per_unit: Decimal
-    date: date_
-    note: str | None
 
 
 class BudgetBackup(BaseModel):
@@ -372,11 +330,9 @@ class BackupPayload(BaseModel):
     transaction_splits: list[TransactionSplitBackup] = Field(default_factory=list)
     assets: list[AssetBackup]
     asset_valuations: list[AssetValuationBackup]
-    # Defaulted so a backup exported before crypto holdings/portfolios
-    # existed still imports cleanly under the same format version.
-    crypto_portfolios: list[CryptoPortfolioBackup] = Field(default_factory=list)
-    crypto_holdings: list[CryptoHoldingBackup] = Field(default_factory=list)
-    crypto_transactions: list[CryptoTransactionBackup] = Field(default_factory=list)
+    # Backups made before 1.14.0 may also carry crypto_portfolios/
+    # crypto_holdings/crypto_transactions. The crypto section is gone, so
+    # those keys are ignored; the coins' values stay as ordinary assets.
     # Defaulted so a backup exported before budgets existed still imports
     # cleanly under the same format version.
     budgets: list[BudgetBackup] = Field(default_factory=list)

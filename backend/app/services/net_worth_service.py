@@ -7,7 +7,7 @@ Transactions feature stays the single source of truth for liquid money.
 Investment accounts count here too: their balance is uninvested/unallocated
 money sitting on the account, not the market value of what's actually
 invested — that value is still tracked manually via Asset/AssetValuation,
-same as every other class (investments, crypto, real estate, vehicles,
+same as every other class (investments, real estate, vehicles,
 precious metals, other). Without this, money deposited into an investment
 account but not yet turned into a valued Asset silently disappeared from
 net worth. Both halves are collapsed into one
@@ -46,9 +46,9 @@ _CLASS_META: dict[str, tuple[str, str, str]] = {
     # skill's validated 8-slot order (blue, orange, aqua, yellow, magenta,
     # green, violet, red) in this exact sequence — an adjacent-pair-safe
     # order for a segmented bar/donut; do not reorder without re-validating.
+    # Slot 3 (aqua) is free since 1.14.0, when the crypto class was removed.
     "cash": ("Наличные", "#2a78d6", "wallet"),  # slot 1 blue
     AssetClass.INVESTMENTS.value: ("Инвестиции", "#eb6834", "trending-up"),  # slot 2 orange
-    AssetClass.CRYPTO.value: ("Криптовалюта", "#1baf7a", "bitcoin"),  # slot 3 aqua
     AssetClass.REAL_ESTATE.value: ("Недвижимость", "#eda100", "building-2"),  # slot 4 yellow
     AssetClass.VEHICLES.value: ("Транспорт", "#e87ba4", "car"),  # slot 5 magenta
     AssetClass.PRECIOUS_METALS.value: ("Драгметаллы", "#008300", "gem"),  # slot 6 green
@@ -139,7 +139,7 @@ async def _asset_events_and_class_totals(
     # (query above) — the valuations query below joins against those ids
     # rather than re-filtering AssetValuation directly, since a valuation
     # row's own ownership always matches its parent asset's (enforced at
-    # write time, see routes/assets.py/crypto_service.py's Part 2B). If
+    # write time, see routes/assets.py). If
     # asset_class_map is empty (user has zero assets), `.in_([])` is a valid,
     # always-false SQL condition (returns no rows) — matches the function's
     # pre-existing behavior for a fresh database with zero assets.

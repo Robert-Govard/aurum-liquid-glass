@@ -1,8 +1,6 @@
 import {
   Activity,
   ArrowLeftRight,
-  Calculator,
-  Coins,
   Flag,
   Layers,
   Lightbulb,
@@ -58,8 +56,6 @@ export const TURNOVER_NAV_ITEMS: NavItem[] = [
 export const NAV_ITEMS: NavItem[] = [
   { labelKey: "nav.dashboard", to: "/", icon: LayoutDashboard },
   { labelKey: "nav.netWorth", to: "/net-worth", icon: TrendingUp },
-  { labelKey: "nav.crypto", to: "/crypto", icon: Coins, premiumOnly: true },
-  { labelKey: "nav.roi", to: "/roi", icon: Calculator, premiumOnly: true },
   { labelKey: "nav.transactions", to: "/transactions", icon: ArrowLeftRight },
   { labelKey: "nav.accounts", to: "/accounts", icon: Layers },
   { labelKey: "nav.categories", to: "/categories", icon: Tags },

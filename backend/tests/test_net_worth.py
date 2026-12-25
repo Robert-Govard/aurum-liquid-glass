@@ -59,7 +59,7 @@ async def test_capital_role_and_risk_level_summaries_exclude_another_users_asset
     b_tokens = await register_user(client, "networthb2@example.com")
     await client.post(
         "/assets",
-        json={"name": "B's Crypto", "asset_class": "crypto", "value": "50000.00", "as_of_date": "2026-08-01",
+        json={"name": "B's Startup", "asset_class": "other", "value": "50000.00", "as_of_date": "2026-08-01",
               "risk_level": "high", "capital_role": "drain"},
         headers=auth_headers(b_tokens["access_token"]),
     )

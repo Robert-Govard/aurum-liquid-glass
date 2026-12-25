@@ -253,18 +253,6 @@ async def seed_assets(session) -> None:
             ],
         ),
         (
-            "Bitcoin",
-            AssetClass.CRYPTO,
-            [
-                (d(2026, 4, 1), "3000.00"),
-                (d(2026, 5, 1), "3800.00"),
-                (d(2026, 6, 1), "3200.00"),
-                (d(2026, 7, 1), "4100.00"),
-                (d(2026, 8, 1), "3500.00"),
-                (d(2026, 8, 14), "3900.00"),
-            ],
-        ),
-        (
             "Apartment",
             AssetClass.REAL_ESTATE,
             [

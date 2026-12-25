@@ -243,8 +243,8 @@ async def test_admin_can_grant_premium_to_a_user(client, test_sessionmaker):
 
     # Confirm it's actually enforced, not just reported: the target user's
     # own token can now hit a Premium-gated route.
-    crypto_resp = await client.get("/crypto/portfolios", headers=_auth(target_tokens["access_token"]))
-    assert crypto_resp.status_code == 200
+    advice_resp = await client.get("/advice", headers=_auth(target_tokens["access_token"]))
+    assert advice_resp.status_code == 200
 
 
 async def test_admin_can_revoke_premium(client, test_sessionmaker):

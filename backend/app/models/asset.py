@@ -1,4 +1,4 @@
-"""A manually-tracked net-worth asset (investments, crypto, property, ...).
+"""A manually-tracked net-worth asset (investments, property, ...).
 
 Cash is intentionally NOT an Asset — it's derived live from Account/Transaction
 balances so there's a single source of truth for money that already flows

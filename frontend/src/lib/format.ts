@@ -30,56 +30,10 @@ export function formatCurrencyExact(amount: number | string, currency: string = 
   }).format(value);
 }
 
-/** Same currency formatting as formatCurrency, but scales decimal precision
- * down to the value's own magnitude instead of always rounding to whole
- * units — a low-cap memecoin can genuinely price at $0.000000006894, and
- * formatCurrency's fixed 0 fraction digits would render that as "$0",
- * indistinguishable from actually being worthless. Values >= 1 still show
- * just 2 decimals (a coin price doesn't need more than cents once it's
- * above a dollar). For the Crypto tab's per-coin price/holdings/avg-buy-price
- * cells and per-transaction price — anywhere a single coin's own value
- * needs to be told apart from zero, not just a portfolio-wide total. */
-export function formatCryptoAmount(amount: number | string, currency: string = getCurrency()): string {
-  const value = typeof amount === "string" ? Number(amount) : amount;
-  const abs = Math.abs(value);
-  const maximumFractionDigits =
-    abs === 0 || abs >= 1
-      ? 2
-      : // Leading zeros right after the decimal point before the first
-        // significant digit, plus 4 more digits of real precision beyond
-        // that — e.g. 0.000000006894 has 8 leading zeros, so this shows
-        // 12 decimal places, landing exactly on "6894" and nothing more.
-        Math.min(20, Math.max(0, -Math.floor(Math.log10(abs)) - 1) + 4);
-  return new Intl.NumberFormat(getIntlLocale(), { style: "currency", currency, maximumFractionDigits }).format(value);
-}
-
 export function formatSignedCurrency(amount: number | string, currency: string = getCurrency()): string {
   const value = typeof amount === "string" ? Number(amount) : amount;
   const sign = value > 0 ? "+" : "";
   return `${sign}${formatCurrency(value, currency)}`;
-}
-
-/** "Hide balance" masking — wraps an already-formatted amount (currency,
- * quantity, whatever reveals a dollar figure) rather than reformatting it,
- * so call sites don't need a separate hidden-vs-shown branch for every
- * number. Percentages are deliberately never masked by callers — a % move
- * doesn't reveal how much money is actually involved. */
-export function maskAmount(formatted: string, hidden: boolean): string {
-  return hidden ? "••••" : formatted;
-}
-
-/** Strips trailing zeros from a decimal string for pre-filling an editable
- * number input — the backend stores crypto quantity/price as Numeric(38,18)
- * and returns it at full scale (e.g. "3.000000000000000000"), which is
- * correct for computation but not something anyone wants to see or edit
- * around in a form field. Works on the string directly rather than via
- * Number(), which would round a genuine 18-decimal-place amount (a
- * wei-level token quantity) through floating point instead of just
- * trimming the padding. */
-export function trimTrailingZeros(value: string): string {
-  if (!value.includes(".")) return value;
-  const trimmed = value.replace(/0+$/, "").replace(/\.$/, "");
-  return trimmed === "" || trimmed === "-" ? "0" : trimmed;
 }
 
 const MONTH_LABELS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;

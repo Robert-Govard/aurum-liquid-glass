@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # title, /api/health (which the frontend reads to show it in Settings), and
 # embedded in exported backups so an old file can be told apart from a
 # current one.
-APP_VERSION = "1.13.3"
+APP_VERSION = "1.14.0"
 
 
 class Settings(BaseSettings):
@@ -29,12 +29,6 @@ class Settings(BaseSettings):
     # a cross-origin caller. Set it only for a genuinely separate frontend.
     cors_origins: str = ""
 
-    # CoinGecko Demo API key (free, no card required — https://www.coingecko.com/en/api/pricing)
-    # for services/crypto_service.py's price lookups. Empty by default; the
-    # Crypto tab's endpoints 400 with a clear message until this is set,
-    # rather than silently hitting CoinGecko's much stingier keyless tier.
-    coingecko_api_key: str = ""
-
     # Signing key for access/refresh JWTs (see core/security.py). The
     # placeholder default only works because every token it would ever sign
     # is worthless without a real deployment behind it — set a real random
@@ -44,9 +38,8 @@ class Settings(BaseSettings):
 
     # Outbound SMTP for transactional email — currently only the
     # verification link sent by services/email_service.py. Empty host is
-    # the same "feature just doesn't run" convention as coingecko_api_key
-    # above: registration still works, the email is skipped (logged
-    # instead of sent), nothing else breaks — but nobody can actually log
+    # an "optional feature is off" switch: registration still works, the
+    # email is skipped (logged instead of sent), nothing else breaks — but nobody can actually log
     # in afterward without it configured, since verification is mandatory.
     smtp_host: str = ""
     smtp_port: int = 587

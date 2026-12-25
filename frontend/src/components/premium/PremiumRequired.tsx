@@ -3,8 +3,8 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { useTranslation } from "@/lib/i18n";
 
 /** Rendered instead of a page's normal content when the current user
- * isn't on Premium — used by CryptoPage/AdvicePage/RoiPage/CsvImportPage
- * (see the spec: these four features stay visible in navigation with a
+ * isn't on Premium — used by AdvicePage/CsvImportPage
+ * (see the spec: these features stay visible in navigation with a
  * lock badge rather than being hidden, so this is what a free user sees
  * on actually opening one of them). There's no payment flow here —
  * subscriptions are granted manually by the server's admin. */

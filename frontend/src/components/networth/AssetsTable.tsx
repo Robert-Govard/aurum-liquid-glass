@@ -6,7 +6,6 @@ import type { Asset, CapitalRole } from "@/types";
 
 const CLASS_ICONS: Record<Asset["asset_class"], string> = {
   investments: "trending-up",
-  crypto: "bitcoin",
   real_estate: "building-2",
   vehicles: "car",
   precious_metals: "gem",
@@ -40,7 +39,7 @@ export function AssetsTable({ items, onEdit, onDelete }: AssetsTableProps) {
         const cashFlow = asset.monthly_cash_flow !== null ? Number(asset.monthly_cash_flow) : null;
         const currentValue = Number(asset.current_value);
         // Annual ROI only makes sense for money coming in against what was
-        // paid for the asset — same formula as RoiCalculatorCard.
+        // paid for the asset — yearly income over the current value.
         const annualRoiPercent = cashFlow !== null && cashFlow > 0 && currentValue > 0 ? (cashFlow * 12) / currentValue * 100 : null;
 
         return (

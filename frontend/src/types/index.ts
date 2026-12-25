@@ -221,7 +221,7 @@ export interface DashboardSummary {
   spending_by_category: CategoryBreakdownItem[];
 }
 
-export type AssetClass = "investments" | "crypto" | "real_estate" | "vehicles" | "precious_metals" | "other";
+export type AssetClass = "investments" | "real_estate" | "vehicles" | "precious_metals" | "other";
 export type NetWorthRange = "30d" | "90d" | "1y" | "5y" | "all";
 export type CapitalRole = "income" | "neutral" | "drain";
 export type RiskLevel = "low" | "medium" | "high";
@@ -507,126 +507,6 @@ export interface FinancialAlert {
   key: string;
   severity: string;
   params: Record<string, number>;
-}
-
-export type CryptoTransactionType = "buy" | "sell";
-
-export interface CryptoPortfolio {
-  id: number;
-  name: string;
-  color: string | null;
-  is_archived: boolean;
-}
-
-export interface CryptoPortfolioInput {
-  name: string;
-  is_archived?: boolean;
-}
-
-export interface CryptoHolding {
-  asset_id: number;
-  portfolio_id: number;
-  coingecko_id: string;
-  symbol: string;
-  name: string;
-  thumb_url: string | null;
-  // Both derived from the buy/sell log (see CryptoTransaction) — never
-  // edited directly.
-  quantity: string;
-  avg_buy_price: string | null;
-  // Cached from the last successful CoinGecko sync — null means "added but
-  // never priced yet" (CoinGecko was unreachable right at creation),
-  // distinct from a real zero.
-  current_price: string | null;
-  price_change_1h: string | null;
-  price_change_24h: string | null;
-  price_change_7d: string | null;
-  price_change_30d: string | null;
-  // Stands in for "all time" on the Best/Worst Performer stat — CoinGecko's
-  // free tier caps historical lookback at 365 days regardless.
-  price_change_1y: string | null;
-  value: string | null;
-  cost_basis: string | null;
-  profit_loss: string | null;
-  profit_loss_percent: number | null;
-}
-
-export interface CryptoHoldingCreateInput {
-  // Omit to file the coin under the default portfolio (auto-created if
-  // none exists yet — see services/crypto_service.py's
-  // get_or_create_default_portfolio).
-  portfolio_id?: number | null;
-  coingecko_id: string;
-  symbol: string;
-  name: string;
-  thumb_url?: string | null;
-  // A holding always starts with its first buy.
-  quantity: string;
-  price_per_unit: string;
-  date: string;
-  note?: string | null;
-}
-
-export interface CryptoTransaction {
-  id: number;
-  asset_id: number;
-  type: CryptoTransactionType;
-  quantity: string;
-  price_per_unit: string;
-  date: string;
-  note: string | null;
-}
-
-export interface CryptoTransactionInput {
-  type: CryptoTransactionType;
-  quantity: string;
-  price_per_unit: string;
-  date: string;
-  note?: string | null;
-}
-
-export interface CryptoSyncResult {
-  synced: boolean;
-  last_synced_at: string | null;
-  error_key: "unreachable" | null;
-  holdings: CryptoHolding[];
-}
-
-export interface CryptoSearchResult {
-  coingecko_id: string;
-  symbol: string;
-  name: string;
-  thumb_url: string | null;
-}
-
-// Real 90-day % price change per coin, fetched on demand only while the
-// 90d range is selected — see services/crypto_service.py's
-// get_90d_performance for why this can't ride along with the regular sync.
-export interface CryptoPerformancePoint {
-  asset_id: number;
-  price_change_percent: number | null;
-}
-
-export interface CryptoPerformanceResponse {
-  items: CryptoPerformancePoint[];
-}
-
-// No "24h" — the price history is only as dense as the sync cadence (see
-// services/crypto_service.py's AUTO_REFRESH_INTERVAL), so a 24h chart would
-// be one or two points, not a smooth intraday line.
-export type CryptoRange = "7d" | "30d" | "90d" | "all";
-
-export interface CryptoHistoryPoint {
-  date: string;
-  value: string;
-}
-
-export interface CryptoHistoryResponse {
-  range: CryptoRange;
-  current: string;
-  change_amount: string;
-  change_percent: number | null;
-  series: CryptoHistoryPoint[];
 }
 
 export interface AppSettings {
